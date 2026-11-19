@@ -398,9 +398,11 @@
 })();
 
 /* ---------------------------------------------------------------- cloche notifications */
+/* ---------------------------------------------------------------- cloche notifications */
 (function () {
   'use strict';
-  document.addEventListener('DOMContentLoaded', function () {
+
+  function initBell() {
     var toggle = document.querySelector('[data-bell-toggle]');
     var panel = document.querySelector('[data-bell-panel]');
     if (!toggle || !panel) { return; }
@@ -452,9 +454,11 @@
         fermer();
       }
     });
+
     document.addEventListener('click', function (event) {
       if (!panel.hidden && !event.target.closest('.bell-wrap')) { fermer(); }
     });
+
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !panel.hidden) { fermer(); }
     });
@@ -471,5 +475,11 @@
           .catch(function () { window.location.reload(); });
       });
     }
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initBell);
+  } else {
+    initBell();
+  }
 })();
