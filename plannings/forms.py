@@ -42,12 +42,12 @@ class SlotGeneratorForm(forms.Form):
     pas = forms.TypedChoiceField(label=_("Durée d'un créneau"), choices=PAS_CHOICES, coerce=int)
     capacity = forms.IntegerField(label=_("Nombre de gérants"), min_value=1, max_value=6, initial=2)
     label = forms.CharField(label=_("Intitulé de base"), max_length=140, initial="Permanence")
-    include_evening = forms.BooleanField(label=_("Ajouter une plage du soir"), required=False)
+    include_evening = forms.BooleanField(label=_("Ajouter une plage du soir"), required=False,
+                                         help_text=_("réservée aux internes"))
     soir_start = forms.TimeField(label=_("Début du soir"), required=False, input_formats=["%H:%M"],
                                  widget=TIME_WIDGET)
     soir_end = forms.TimeField(label=_("Fin du soir"), required=False, input_formats=["%H:%M"],
                                widget=TIME_WIDGET)
-    boarders_only = forms.BooleanField(label=_("Plage du soir réservée aux internes"), required=False)
     pause_start = forms.TimeField(label=_("Pas de créneau entre"), required=False, input_formats=["%H:%M"],
                                   widget=TIME_WIDGET)
     pause_end = forms.TimeField(label=_("et"), required=False, input_formats=["%H:%M"], widget=TIME_WIDGET)

@@ -1,6 +1,7 @@
-"""Planning de la salle : campagnes, créneaux, réponses, couverture, clôture."""
+"""Planning de la salle : campagnes, créneaux, grille de réponses, couverture, clôture."""
 from __future__ import annotations
 
+import re
 from datetime import time
 
 import pytest
@@ -83,7 +84,7 @@ class TestCampagne:
         with pytest.raises(ValueError):
             services.save_availability(member, campaign, Slot.objects.create(campaign=campaign, weekday=1,
                                                                              start_time="12:00",
-                                                                             end_time="13:00"), "yes")
+                                                                             end_time="13:00"), True)
 
     def test_statistiques_sans_reponse(self, campaign, slots):
         stats = services.campaign_stats(campaign)
@@ -92,7 +93,7 @@ class TestCampagne:
         assert stats["gaps"] == len(slots)
 
     def test_reponse_fait_monter_le_taux(self, campaign, slots, member):
-        services.save_availability(member, campaign, slots[0], "yes")
+        services.save_availability(member, campaign, slots[0], True)
         stats = services.campaign_stats(campaign)
         assert stats["answered"] == 1
         assert stats["reponse_pct"] > 0
@@ -101,15 +102,16 @@ class TestCampagne:
         slot = slots[0]
         slot.capacity = 1
         slot.save(update_fields=["capacity"])
-        services.save_availability(member, campaign, slot, "yes")
+        services.save_availability(member, campaign, slot, True)
         stats = services.campaign_stats(campaign)
         assert stats["coverage"][slot.pk]["covered"] is True
 
-    def test_si_besoin_ne_compte_pas_comme_gerant(self, campaign, slots, member):
+    def test_case_decochee_ne_compte_pas_comme_gerant(self, campaign, slots, member):
         slot = slots[0]
-        services.save_availability(member, campaign, slot, "maybe")
+        services.save_availability(member, campaign, slot, False)
         stats = services.campaign_stats(campaign)
         assert stats["coverage"][slot.pk]["managers"] == 0
+        assert stats["coverage"][slot.pk]["candidates"] == 1
 
     def test_grille_par_jour(self, campaign, slots):
         days = services.by_day(campaign)
@@ -119,14 +121,197 @@ class TestCampagne:
 
 class TestReponses:
     def test_une_seule_reponse_par_membre_et_creneau(self, campaign, slots, member):
-        services.save_availability(member, campaign, slots[0], "yes")
-        services.save_availability(member, campaign, slots[0], "no")
+        services.save_availability(member, campaign, slots[0], True)
+        services.save_availability(member, campaign, slots[0], False)
         assert Availability.objects.filter(campaign=campaign, member=member, slot=slots[0]).count() == 1
-        assert Availability.objects.get(slot=slots[0], member=member).choice == "no"
+        assert Availability.objects.get(slot=slots[0], member=member).available is False
 
     def test_note_conservee(self, campaign, slots, member):
-        services.save_availability(member, campaign, slots[0], "yes", "jusqu'à 12 h 30")
+        services.save_availability(member, campaign, slots[0], True, "jusqu'à 12 h 30")
         assert Availability.objects.get(slot=slots[0]).note == "jusqu'à 12 h 30"
+
+
+@pytest.fixture
+def evening_slots(campaign):
+    """Deux créneaux du soir (18 h – 19 h), lundi et mardi, sans drapeau particulier."""
+    return [Slot.objects.create(campaign=campaign, weekday=day, start_time=time(18), end_time=time(19),
+                                capacity=1, label="Ouverture du foyer") for day in (1, 2)]
+
+
+@pytest.fixture
+def boarder(db, member_role):
+    from tests.factories import make_user
+
+    return make_user("interne-test@example.test", role=member_role, is_boarder=True)
+
+
+class TestGrille:
+    """Réponses par cases à cocher : coché = disponible, décoché = indisponible."""
+
+    def _post(self, client, campaign, checked=(), note=""):
+        from django.urls import reverse
+
+        return client.post(reverse("plannings:save_grid", args=[campaign.pk]),
+                           {"creneaux": [str(pk) for pk in checked], "note": note}, follow=True)
+
+    def test_tout_est_decoche_par_defaut(self, member_client, campaign, slots):
+        response = member_client.get("/planning/%d/" % campaign.pk)
+
+        grid = response.context["grid"]
+        assert grid["answered"] is False
+        assert grid["available"] == 0
+        assert [day["label"] for day in grid["days"]] == ["lundi", "mardi", "mercredi", "jeudi", "vendredi"]
+        assert all(not cell["checked"] for row in grid["rows"] for cell in row["cells"])
+        assert response.content.count(b'name="creneaux"') == len(slots)
+        assert b"checked" not in response.content
+
+    def test_case_cochee_egale_disponible_et_decochee_indisponible(self, member_client, campaign, slots, member):
+        response = self._post(member_client, campaign, checked=[slots[0].pk])
+
+        assert response.status_code == 200
+        rows = Availability.objects.filter(campaign=campaign, member=member)
+        assert rows.count() == len(slots)
+        assert rows.get(slot=slots[0]).available is True
+        assert rows.filter(available=True).count() == 1
+        assert all(row.available is False for row in rows.exclude(slot=slots[0]))
+        assert any("1 créneau(x) disponible(s) sur 5" in str(message) for message in response.context["messages"])
+
+    def test_decocher_tout_enregistre_indisponible(self, member_client, campaign, slots, member):
+        self._post(member_client, campaign, checked=[slots[0].pk, slots[1].pk])
+        self._post(member_client, campaign)
+
+        rows = Availability.objects.filter(campaign=campaign, member=member)
+        assert rows.count() == len(slots)
+        assert rows.filter(available=True).count() == 0
+
+    def test_la_grille_restaure_les_cases_cochees(self, member_client, campaign, slots):
+        self._post(member_client, campaign, checked=[slots[2].pk])
+        response = member_client.get("/planning/%d/" % campaign.pk)
+
+        grid = response.context["grid"]
+        checked = [cell["slot"].pk for row in grid["rows"] for cell in row["cells"] if cell["checked"]]
+        assert checked == [slots[2].pk]
+        assert grid["answered"] is True and grid["available"] == 1
+        assert re.search(rb'value="%d"[^>]*checked' % slots[2].pk, response.content)
+        assert not re.search(rb'value="%d"[^>]*checked' % slots[0].pk, response.content)
+
+    def test_externe_ne_peut_pas_cocher_la_plage_du_soir(self, member_client, campaign, slots, evening_slots,
+                                                         member):
+        response = self._post(member_client, campaign, checked=[evening_slots[0].pk])
+
+        assert Availability.objects.filter(campaign=campaign, member=member).count() == 0
+        assert any("réservé aux internes" in str(message) for message in response.context["messages"])
+
+    def test_externe_voit_la_plage_du_soir_grisee(self, member_client, campaign, slots, evening_slots):
+        response = member_client.get("/planning/%d/" % campaign.pk)
+
+        grid = response.context["grid"]
+        assert grid["has_locked"] is True
+        locked = sorted(cell["slot"].pk for row in grid["rows"] for cell in row["cells"] if cell["locked"])
+        assert locked == sorted(slot.pk for slot in evening_slots)
+        assert re.search(rb'value="%d"[^>]*disabled' % evening_slots[0].pk, response.content)
+        assert b"R\xc3\xa9serv\xc3\xa9 aux internes" in response.content
+
+    def test_interne_peut_cocher_la_plage_du_soir(self, client, boarder, campaign, slots, evening_slots):
+        client.force_login(boarder)
+        response = self._post(client, campaign, checked=[evening_slots[0].pk, slots[0].pk])
+
+        assert Availability.objects.get(member=boarder, slot=evening_slots[0]).available is True
+        assert Availability.objects.get(member=boarder, slot=slots[0]).available is True
+        assert Availability.objects.get(member=boarder, slot=evening_slots[1]).available is False
+        assert response.context["grid"]["has_locked"] is False
+
+    def test_le_soir_est_reserve_meme_sans_drapeau(self, campaign, evening_slots, member):
+        assert all(not slot.boarders_only for slot in evening_slots)
+        assert all(slot.is_evening and slot.reserved_for_boarders for slot in evening_slots)
+        with pytest.raises(ValueError, match="internes"):
+            services.save_availability(member, campaign, evening_slots[0], True)
+
+    def test_heure_du_soir_issue_des_reglages(self, campaign):
+        from core.models import Setting
+
+        slot = Slot.objects.create(campaign=campaign, weekday=1, start_time=time(17, 30), end_time=time(18))
+        assert slot.reserved_for_boarders is False
+
+        Setting.update_section("salle", {"soir_debut": "17:00"})
+        slot.refresh_from_db()
+        assert slot.reserved_for_boarders is True
+
+        Setting.update_section("salle", {"soir_debut": "18:00"})
+        slot.refresh_from_db()
+        assert slot.reserved_for_boarders is False
+
+    def test_reponse_perimee_d_un_externe_au_soir_ne_compte_pas(self, campaign, slots, evening_slots, member):
+        """Une réponse enregistrée avant la règle (ou avant un changement de statut) ne compte plus."""
+        Availability.objects.create(campaign=campaign, member=member, slot=evening_slots[0], available=True)
+
+        stats = services.campaign_stats(campaign)
+        assert stats["coverage"][evening_slots[0].pk]["managers"] == 0
+        row = next(item for item in services.by_day(campaign) if item["slot"].pk == evening_slots[0].pk)
+        assert row["available"] == []
+
+    def test_membre_devenu_externe_ne_garde_pas_ses_reponses_du_soir(self, client, boarder, campaign, slots,
+                                                                     evening_slots):
+        client.force_login(boarder)
+        self._post(client, campaign, checked=[evening_slots[0].pk])
+        boarder.is_boarder = False
+        boarder.save(update_fields=["is_boarder"])
+
+        self._post(client, campaign, checked=[slots[0].pk])
+
+        assert not Availability.objects.filter(member=boarder, slot__start_time__gte=time(18)).exists()
+        assert Availability.objects.get(member=boarder, slot=slots[0]).available is True
+
+    def test_campagne_cloturee_refuse_la_grille(self, member_client, campaign, slots, member):
+        campaign.closed = True
+        campaign.save(update_fields=["closed"])
+        response = self._post(member_client, campaign, checked=[slots[0].pk])
+
+        assert Availability.objects.filter(campaign=campaign, member=member).count() == 0
+        assert any("n'accepte plus de réponse" in str(message) for message in response.context["messages"])
+
+    def test_taux_de_reponse_compte_les_membres(self, campaign, slots, member, boarder):
+        services.save_grid(member, campaign, {slots[0].pk})
+
+        stats = services.campaign_stats(campaign)
+        assert stats["members"] == 2
+        assert stats["answered_members"] == 1 and stats["pending_members"] == 1
+        assert stats["reponse_pct"] == 50
+        assert stats["expected"] == len(slots) * 2
+
+    def test_mes_disponibilites_ne_liste_que_les_creneaux_coches(self, member_client, campaign, slots, member):
+        self._post(member_client, campaign, checked=[slots[0].pk, slots[3].pk], note="je finis à 12 h 30")
+        response = member_client.get("/planning/mes-disponibilites/")
+
+        items = list(response.context["items"])
+        assert [item.slot_id for item in items] == [slots[0].pk, slots[3].pk]
+        assert all(item.note == "je finis à 12 h 30" for item in items)
+
+    def test_note_enregistree_et_modifiable(self, member_client, campaign, slots, member):
+        self._post(member_client, campaign, checked=[slots[0].pk], note="seulement le lundi")
+        assert Availability.objects.filter(campaign=campaign, member=member, note="seulement le lundi").count() == len(slots)
+
+        self._post(member_client, campaign, note="")
+        assert Availability.objects.filter(campaign=campaign, member=member).exclude(note="").count() == 0
+
+    def test_heures_et_exports_apres_la_grille(self, admin_client, campaign, slots, member):
+        services.save_grid(member, campaign, {slots[0].pk})
+
+        slot = Slot.objects.get(pk=slots[0].pk)
+        assert isinstance(slot.start_time, time)
+        assert str(slot) == "Lundi 12:00–13:00"
+
+        pdf = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+
+        csv = admin_client.get("/planning/%d/export/" % campaign.pk)
+        assert "text/csv" in csv["Content-Type"]
+        assert "Camille Test" in csv.content.decode("utf-8-sig")
+
+    def test_jours_ordonnes_du_lundi_au_dimanche(self, campaign):
+        for day in (0, 1, 6):
+            Slot.objects.create(campaign=campaign, weekday=day, start_time=time(12), end_time=time(13))
+        assert [row["weekday"] for row in services.by_day(campaign)] == [1, 6, 0]
 
 
 class TestPublication:
@@ -148,7 +333,7 @@ class TestPublication:
 
     def test_rappel_aux_seuls_non_repondants(self, campaign, slots, admin, member):
         services.publish(campaign, admin)
-        services.save_availability(member, campaign, slots[0], "yes")
+        services.save_availability(member, campaign, slots[0], True)
         from notifications.models import Notification
 
         Notification.objects.all().delete()
@@ -214,6 +399,14 @@ class TestGeneration:
         assert time(12, 30) not in {slot.start_time for slot in result["crees"]}
         assert sum(item["reason"] == "pause" for item in result["ignores"]) == 2
 
+    def test_plage_du_soir_toujours_reservee_aux_internes(self, campaign):
+        result = services.generate_slots(
+            campaign, weekdays=[1], start=time(12), end=time(13), pas=60, capacity=1,
+            label="Permanence", soir=(time(18), time(20)),
+        )
+        assert result["total"] == 3
+        assert [slot.reserved_for_boarders for slot in result["crees"]] == [False, True, True]
+
     def test_double_generation_ne_cree_pas_de_doublons(self, campaign):
         kwargs = dict(weekdays=[1, 3], start=time(12), end=time(14), pas=30,
                       capacity=2, label="Permanence")
@@ -224,7 +417,7 @@ class TestGeneration:
 
     def test_remplacement_exige_confirmation_si_des_reponses_seront_perdues(self, campaign, member):
         slot = Slot.objects.create(campaign=campaign, weekday=1, start_time=time(12), end_time=time(13))
-        services.save_availability(member, campaign, slot, "yes")
+        services.save_availability(member, campaign, slot, True)
         kwargs = dict(weekdays=[1], start=time(13), end=time(14), pas=30,
                       capacity=1, label="Permanence", mode="remplacer")
         with pytest.raises(ValueError, match="réponse"):
@@ -272,7 +465,7 @@ class TestGeneration:
         campaign.published = False
         campaign.save(update_fields=["published"])
         old = Slot.objects.create(campaign=campaign, weekday=1, start_time=time(10), end_time=time(11))
-        Availability.objects.create(campaign=campaign, member=member, slot=old, choice="yes")
+        Availability.objects.create(campaign=campaign, member=member, slot=old, available=True)
         url = reverse("plannings:slot_generate", args=[campaign.pk])
         preview = admin_client.post(url, {
             "weekdays": ["1"], "start": "12:00", "end": "13:00",
@@ -317,7 +510,7 @@ class TestPages:
 
     def test_export_pdf_de_la_grille(self, admin_client, campaign, slots, member):
         """Le PDF A4 paysage porte la grille puis la synthèse par membre."""
-        services.save_availability(member, campaign, slots[0], "yes", note="")
+        services.save_availability(member, campaign, slots[0], True, note="")
         response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
         assert response.status_code == 200
         assert response["Content-Type"] == "application/pdf"

@@ -383,6 +383,17 @@ table.matrix td:first-child, table.matrix th:first-child { text-align: left; }
 .grid-slots td.slot.disabled { cursor: not-allowed; opacity: .45; }
 .grid-slots td.slot:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
+/* Grille de réponses du planning : une case à cocher par créneau, jour × heure. */
+table.avail-grid th, table.avail-grid td { text-align: center; }
+table.avail-grid th[scope=row] { text-align: left; white-space: nowrap; }
+table.avail-grid td.is-empty { color: color-mix(in srgb, var(--text) 35%, transparent); }
+.avail-check { display: flex; align-items: center; justify-content: center; min-height: 34px; cursor: pointer; }
+.avail-check input[type=checkbox] { width: 20px; height: 20px; margin: 0; cursor: pointer; }
+table.avail-grid td.is-locked { background: color-mix(in srgb, var(--text) 8%, transparent); }
+table.avail-grid td.is-locked .avail-check, table.avail-grid td.is-locked input { cursor: not-allowed; }
+table.avail-grid td.is-locked input { opacity: .4; }
+table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
+
 /* ------------------------------------------------------------------ palette */
 .palette-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .palette-choice { border: 2px solid var(--border); border-radius: var(--radius); padding: 8px; cursor: pointer; background: var(--surface); text-align: left; }

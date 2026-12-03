@@ -245,9 +245,14 @@ l'app découpe automatiquement les créneaux selon la durée choisie ; les doubl
 L'aperçu liste les créneaux, pauses et résidus avant confirmation. Il reste possible d'ajouter
 un créneau isolé pour une exception.
 
-Chaque membre répond **Disponible**, **Si besoin** ou **Indisponible** sur chaque créneau, avec
-une note libre s'il le faut (« seulement jusqu'à 12 h 30 »). Une seule réponse par membre et
-par créneau ; elle reste modifiable tant que la campagne est ouverte.
+Chaque membre répond **par cases à cocher**, dans un tableau qui croise les jours et les heures :
+case cochée = **disponible**, case décochée = **indisponible**. Tout est décoché par défaut ; il
+suffit de cocher puis d'enregistrer, et la réponse reste modifiable tant que la campagne est
+ouverte. Une note libre peut accompagner la grille (« je finis à 12 h 30 »).
+
+La **plage du soir** (à partir de 18 h, heure réglable dans les réglages de la salle) est réservée
+aux **internes** : elle apparaît grisée pour les externes, qui ne peuvent pas la cocher. Un créneau
+ajouté à la main à cette heure-là est réservé de la même façon.
 """),
     ("19", "Compléter et publier le planning PDF", """
 Planning → *Couverture* : taux de réponse nominatif, relances individuelles ou groupées, puis
@@ -258,10 +263,10 @@ un créneau ou en relançant.
 Le PDF A4 paysage comporte deux pages :
 
 1. **Grille des créneaux** — jour, horaire, intitulé, gérants requis, membres disponibles,
-   membres « si besoin », état. Les créneaux sans gérant sont surlignés en orange : c'est la
-   page à imprimer et à afficher sur la porte du foyer.
-2. **Synthèse par membre** — disponibles / si besoin / indisponibles et créneaux concernés,
-   pour relancer nominativement les absents.
+   état. Les créneaux sans gérant sont surlignés en orange : c'est la page à imprimer et à
+   afficher sur la porte du foyer.
+2. **Synthèse par membre** — disponibles / indisponibles et créneaux concernés, pour relancer
+   nominativement les absents.
 
 Le même export existe en CSV (bouton **CSV** sur la grille) pour retravailler les données dans
 un tableur.
@@ -394,9 +399,14 @@ lecture ultérieure sans réseau."""),
     ("« Compte verrouillé »", """
 Cinq tentatives échouées verrouillent le compte 15 minutes. Un administrateur peut débloquer
 immédiatement : Membres → fiche → *Débloquer*."""),
+    ("Comment indiquer mes disponibilités ?", """
+Planning de la salle → ouvrez la campagne → le tableau croise les jours et les heures : cochez les
+créneaux où vous êtes **disponible**, laissez les autres décochés (**indisponible**), puis
+enregistrez. Tout est décoché par défaut et vous pouvez corriger tant que la campagne est ouverte."""),
     ("Pourquoi la plage du soir est grisée ?", """
-La plage du soir (par défaut 18 h → 21 h) est réservée aux **internes** : votre fiche indique
-« externe ». Un administrateur peut modifier la mention interne/externe."""),
+La plage du soir (à partir de 18 h par défaut) est réservée aux **internes** : votre fiche indique
+« externe », la grille vous la montre grisée et vous ne pouvez pas la cocher. Un administrateur peut
+modifier la mention interne/externe."""),
     ("Comment changer mes disponibilités après la clôture ?", """
 Ce n'est plus possible par vous-même : la campagne est clôturée. Prévenez l'administrateur, qui
 notera l'absence et complétera le créneau à la main avant de régénérer le planning PDF. Toute

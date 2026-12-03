@@ -20,5 +20,5 @@ urlpatterns = [
     path("<int:pk>/creneaux/vider/", views.slots_clear, name="slots_clear"),
     path("<int:pk>/export/", views.export, name="export"),
     path("creneaux/<int:pk>/supprimer/", views.slot_delete, name="slot_delete"),
-    path("reponse/", views.save_availability, name="save_availability"),
+    path("<int:pk>/reponse/", views.save_grid, name="save_grid"),
 ]

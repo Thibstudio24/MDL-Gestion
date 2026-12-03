@@ -4,7 +4,7 @@ Deux pages A4 paysage :
 
 1. **Grille des créneaux** — ce qu'on imprime et qu'on affiche sur la porte du
    foyer : jour, horaire, intitulé, gérants nécessaires, membres disponibles,
-   membres « si besoin », état du créneau (couvert / à pourvoir).
+   état du créneau (couvert / à pourvoir).
 2. **Synthèse par membre** — qui a répondu quoi, pour préparer les relances.
 
 Mêmes couleurs et mêmes marges que les autres exports PDF de l'application ;
@@ -32,11 +32,11 @@ MUTED = colors.HexColor("#5A6570")
 GAP_BG = colors.HexColor("#FBE9E7")
 
 #: Largeurs en points ; A4 paysage moins 30 mm de marges ≈ 792 - 85 = 707 pt.
-GRID_WIDTHS = [62, 78, 150, 62, 175, 110, 70]
-MEMBER_WIDTHS = [190, 100, 100, 100, 217]
+GRID_WIDTHS = [62, 78, 170, 62, 265, 70]
+MEMBER_WIDTHS = [230, 90, 90, 297]
 
-GRID_HEADERS = ["Jour", "Horaire", "Intitulé", "Gérants requis", "Disponibles", "Si besoin", "État"]
-MEMBER_HEADERS = ["Membre", "Disponibles", "Si besoin", "Indisponibles", "Créneaux concernés"]
+GRID_HEADERS = ["Jour", "Horaire", "Intitulé", "Gérants requis", "Disponibles", "État"]
+MEMBER_HEADERS = ["Membre", "Disponibles", "Indisponibles", "Créneaux concernés"]
 
 
 def _table_style(row_count: int, highlight=None) -> list:
@@ -68,43 +68,44 @@ def _grid_section(campaign) -> tuple[list, list[int]]:
         rows.append([
             str(slot.get_weekday_display()).capitalize(),
             "%s – %s" % (slot.start_time.strftime("%H:%M"), slot.end_time.strftime("%H:%M")),
-            slot.label or "—",
+            (slot.label or "—") + (" — réservé aux internes" if row["restricted"] else ""),
             str(slot.capacity),
-            ", ".join(str(item.member.get_full_name()) for item in row["yes"]) or "personne",
-            ", ".join(str(item.member.get_full_name()) for item in row["maybe"]) or "—",
+            ", ".join(str(item.member.get_full_name()) for item in row["available"]) or "personne",
             "couvert" if row["covered"] else "à pourvoir",
         ])
         if not row["covered"]:
             gaps.append(position)
     if len(rows) == 1:
-        rows.append(["—", "—", "Aucun créneau dans cette campagne", "—", "—", "—", "—"])
+        rows.append(["—", "—", "Aucun créneau dans cette campagne", "—", "—", "—"])
     return rows, gaps
 
 
 def _member_section(campaign) -> list:
     """Page 2 : qui a répondu quoi, et sur quels créneaux."""
-    from plannings.models import Availability
+    from plannings.models import Availability, Slot
 
+    restricted = {slot.pk for slot in Slot.objects.filter(campaign=campaign) if slot.reserved_for_boarders}
     answers = (Availability.objects.filter(campaign=campaign)
                .select_related("member", "slot").order_by("member__last_name", "member__first_name"))
     per_member: dict[int, dict] = {}
     for item in answers:
+        if item.slot_id in restricted and not item.member.is_boarder:
+            continue
         bucket = per_member.setdefault(item.member_id, {
-            "member": item.member, "yes": 0, "maybe": 0, "no": 0, "slots": []})
-        bucket[item.choice] += 1
-        if item.choice in ("yes", "maybe"):
+            "member": item.member, "available": 0, "unavailable": 0, "slots": []})
+        bucket["available" if item.available else "unavailable"] += 1
+        if item.available:
             bucket["slots"].append(str(item.slot))
     rows = [MEMBER_HEADERS]
     for bucket in per_member.values():
         rows.append([
             bucket["member"].get_full_name() or bucket["member"].email,
-            str(bucket["yes"]),
-            str(bucket["maybe"]),
-            str(bucket["no"]),
+            str(bucket["available"]),
+            str(bucket["unavailable"]),
             "; ".join(bucket["slots"]) or "—",
         ])
     if len(rows) == 1:
-        rows.append(["Aucune réponse enregistrée", "—", "—", "—", "—"])
+        rows.append(["Aucune réponse enregistrée", "—", "—", "—"])
     return rows
 
 

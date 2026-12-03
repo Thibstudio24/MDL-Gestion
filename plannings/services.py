@@ -11,8 +11,13 @@ from audit import services as audit
 from notifications import services as notifications
 
 
+def may_answer(member, slot) -> bool:
+    """Seuls les internes ont accès à la plage du soir."""
+    return bool(member.is_boarder) or not slot.reserved_for_boarders
+
+
 def generate_slots(campaign, *, weekdays, start, end, pas, capacity, label, pause=None, soir=None,
-                   boarders_only=False, mode="completer", dry_run=False, confirm_loss=False) -> dict:
+                   mode="completer", dry_run=False, confirm_loss=False) -> dict:
     """Génère des créneaux par pas fixes, sans doublons ni dépassement de plage."""
     from plannings.models import Availability, Slot
 
@@ -24,7 +29,8 @@ def generate_slots(campaign, *, weekdays, start, end, pas, capacity, label, paus
     selected_days = sorted({int(day) for day in weekdays}, key=lambda day: (day - 1) % 7)
     ranges = [(start, end, label, False)]
     if soir:
-        ranges.append((soir[0], soir[1], "Ouverture du foyer", bool(boarders_only)))
+        # La plage du soir est toujours réservée aux internes.
+        ranges.append((soir[0], soir[1], "Ouverture du foyer", True))
 
     if mode == "remplacer":
         answer_count = Availability.objects.filter(campaign=campaign).count()
@@ -81,51 +87,119 @@ def generate_slots(campaign, *, weekdays, start, end, pas, capacity, label, paus
 
 
 def campaign_stats(campaign) -> dict[str, Any]:
-    """Taux de réponse, créneaux découverts, répartition par jour."""
+    """Taux de réponse (membres ayant répondu), créneaux découverts, répartition par créneau."""
     from accounts.models import User
     from plannings.models import Availability, Slot
 
     slots = list(Slot.objects.filter(campaign=campaign))
     members = User.objects.filter(status="active")
-    expected = len(slots) * members.count()
-    answers = Availability.objects.filter(campaign=campaign).select_related("slot")
-    answered_members = {item.member_id for item in answers}
-    answered = answers.filter(choice__in=("yes", "maybe")).count()
-    missing = max(expected - answered, 0)
+    member_count = members.count()
+    boarder_count = members.filter(is_boarder=True).count()
+    answers = list(Availability.objects.filter(campaign=campaign).select_related("member"))
+    answered_members = {item.member_id for item in answers if item.member.status == "active"}
+    per_slot: dict[int, list] = {}
+    for item in answers:
+        per_slot.setdefault(item.slot_id, []).append(item)
+    expected = answered = available = 0
     coverage = {}
     gaps = 0
     for slot in slots:
-        managers = len([item for item in answers if item.slot_id == slot.pk and item.choice == "yes"])
+        rows = per_slot.get(slot.pk, [])
+        restricted = slot.reserved_for_boarders
+        if restricted:
+            # Une réponse ne compte que si le membre a toujours accès au créneau (plage du soir).
+            rows = [item for item in rows if item.member.is_boarder]
+        expected += boarder_count if restricted else member_count
+        answered += len(rows)
+        managers = sum(1 for item in rows if item.available)
+        available += managers
         coverage[slot.pk] = {"slot": slot, "managers": managers, "capacity": slot.capacity,
-                             "covered": managers >= slot.capacity,
-                             "candidates": len([item for item in answers if item.slot_id == slot.pk])}
+                             "covered": managers >= slot.capacity, "candidates": len(rows)}
         if managers < slot.capacity:
             gaps += 1
     return {
-        "slots": len(slots), "members": members.count(), "expected": expected, "answered": answered,
-        "missing": missing, "answered_members": len(answered_members),
-        "reponse_pct": int(round(answered * 100 / expected)) if expected else 0,
+        "slots": len(slots), "members": member_count, "boarders": boarder_count,
+        "expected": expected, "answered": answered, "available": available,
+        "missing": max(expected - answered, 0),
+        "answered_members": len(answered_members),
+        "pending_members": max(member_count - len(answered_members), 0),
+        "reponse_pct": min(100, int(round(len(answered_members) * 100 / member_count))) if member_count else 0,
         "gaps": gaps, "coverage": coverage,
     }
 
 
 def by_day(campaign) -> list[dict[str, Any]]:
-    """Grille lisible : un bloc par jour de la semaine avec les créneaux et les gérants."""
-    from plannings.models import Availability, Slot
+    """Grille lisible : un bloc par créneau, du lundi au dimanche, avec les membres disponibles."""
+    from plannings.models import DAYS, Availability, Slot
 
     stats = campaign_stats(campaign)
-    answers = {item.pk: [] for item in Slot.objects.filter(campaign=campaign)}
-    for item in Availability.objects.filter(campaign=campaign).select_related("member", "slot"):
+    answers: dict[int, list] = {}
+    for item in Availability.objects.filter(campaign=campaign).select_related("member"):
         answers.setdefault(item.slot_id, []).append(item)
+    day_order = {day: index for index, (day, _label) in enumerate(DAYS)}
+    slots = sorted(Slot.objects.filter(campaign=campaign),
+                   key=lambda slot: (day_order.get(slot.weekday, 7), slot.start_time))
     days = []
-    for slot in Slot.objects.filter(campaign=campaign).order_by("weekday", "start_time"):
+    for slot in slots:
         rows = answers.get(slot.pk, [])
+        if slot.reserved_for_boarders:
+            rows = [item for item in rows if item.member.is_boarder]
         days.append({"slot": slot, "weekday": slot.weekday, "label": slot.get_weekday_display(),
-                     "yes": [item for item in rows if item.choice == "yes"],
-                     "maybe": [item for item in rows if item.choice == "maybe"],
-                     "no": [item for item in rows if item.choice == "no"],
+                     "available": [item for item in rows if item.available],
+                     "unavailable": [item for item in rows if not item.available],
+                     "restricted": slot.reserved_for_boarders,
                      "covered": stats["coverage"].get(slot.pk, {}).get("covered", False)})
     return days
+
+
+def answer_grid(campaign, member) -> dict[str, Any]:
+    """Tableau jour × heure des réponses d'un membre : tout est décoché par défaut.
+
+    Une case cochée = disponible, une case décochée = indisponible. Les créneaux
+    de la plage du soir sont verrouillés pour les membres qui ne sont pas internes.
+    """
+    from plannings.models import DAYS, Availability, Slot
+
+    slots = list(Slot.objects.filter(campaign=campaign))
+    answers = {item.slot_id: item for item in Availability.objects.filter(campaign=campaign, member=member)}
+    labels = dict(DAYS)
+    day_order = {day: index for index, (day, _label) in enumerate(DAYS)}
+    days = sorted({slot.weekday for slot in slots}, key=lambda day: day_order.get(day, 7))
+    rows: dict[tuple, dict] = {}
+    has_locked = False
+    for slot in sorted(slots, key=lambda slot: (slot.start_time, slot.end_time)):
+        row = rows.setdefault((slot.start_time, slot.end_time),
+                              {"start": slot.start_time, "end": slot.end_time,
+                               "evening": slot.is_evening, "cells": {}})
+        restricted = slot.reserved_for_boarders
+        locked = restricted and not member.is_boarder
+        has_locked = has_locked or locked
+        answer = answers.get(slot.pk)
+        row["cells"][slot.weekday] = {
+            "slot": slot, "day": labels.get(slot.weekday, ""), "restricted": restricted, "locked": locked,
+            "checked": bool(answer and answer.available and not locked),
+        }
+    grid_rows = []
+    for key in sorted(rows):
+        row = rows[key]
+        grid_rows.append({
+            "start": row["start"], "end": row["end"], "evening": row["evening"],
+            "cells": [row["cells"].get(day) or {"slot": None, "day": labels.get(day, ""),
+                                                "restricted": False, "locked": False, "checked": False}
+                      for day in days],
+        })
+    answerable = [slot for slot in slots if may_answer(member, slot)]
+    available = sum(1 for slot in answerable if answers.get(slot.pk) and answers[slot.pk].available)
+    return {
+        "days": [{"weekday": day, "label": labels.get(day, "")} for day in days],
+        "rows": grid_rows,
+        "note": next((item.note for item in answers.values() if item.note), ""),
+        "answered": bool(answers),
+        "available": available,
+        "answerable": len(answerable),
+        "has_evening": any(slot.reserved_for_boarders for slot in slots),
+        "has_locked": has_locked,
+    }
 
 
 def publish(campaign, actor) -> None:
@@ -182,16 +256,46 @@ def close_expired_campaigns(today=None) -> int:
     return count
 
 
-def save_availability(member, campaign, slot, choice: str, note: str = ""):
-    """Enregistre (ou met à jour) la réponse d'un membre."""
+def save_availability(member, campaign, slot, available: bool, note: str = ""):
+    """Enregistre (ou met à jour) la réponse d'un membre sur un créneau."""
     from plannings.models import Availability
 
     if not campaign.is_open:
         raise ValueError("La campagne n'accepte plus de réponse.")
-    if slot.boarders_only and not member.is_boarder:
+    if not may_answer(member, slot):
         raise ValueError("Ce créneau est réservé aux internes.")
     item, created = Availability.objects.update_or_create(
-        campaign=campaign, member=member, slot=slot, defaults={"choice": choice, "note": note[:240]})
+        campaign=campaign, member=member, slot=slot,
+        defaults={"available": bool(available), "note": note[:240]})
     audit.log(member, "planning.availability_saved", "planning_salle", item,
-              "Disponibilité %s sur %s" % (item.get_choice_display(), slot))
+              "Disponibilité %s sur %s" % ("disponible" if item.available else "indisponible", slot))
     return item
+
+
+def save_grid(member, campaign, checked_ids, note: str = "") -> dict[str, int]:
+    """Enregistre toute la grille d'un membre : coché = disponible, décoché = indisponible.
+
+    Une ligne est écrite pour chaque créneau auquel le membre a accès : une case
+    décochée est donc une vraie réponse « indisponible », pas une absence de réponse.
+    """
+    from plannings.models import Availability, Slot
+
+    if not campaign.is_open:
+        raise ValueError("La campagne n'accepte plus de réponse.")
+    slots = list(Slot.objects.filter(campaign=campaign))
+    allowed = [slot for slot in slots if may_answer(member, slot)]
+    if any(slot.pk in checked_ids for slot in slots if not may_answer(member, slot)):
+        raise ValueError("Ce créneau est réservé aux internes : votre réponse n'a pas été enregistrée.")
+    note = (note or "")[:240]
+    with transaction.atomic():
+        # Retire les réponses devenues inaccessibles (plage du soir, membre devenu externe).
+        Availability.objects.filter(campaign=campaign, member=member).exclude(
+            slot_id__in=[slot.pk for slot in allowed]).delete()
+        for slot in allowed:
+            Availability.objects.update_or_create(
+                campaign=campaign, member=member, slot=slot,
+                defaults={"available": slot.pk in checked_ids, "note": note})
+    available = sum(1 for slot in allowed if slot.pk in checked_ids)
+    audit.log(member, "planning.availability_saved", "planning_salle", campaign,
+              "Grille enregistrée : %d disponible(s) sur %d créneau(x)" % (available, len(allowed)))
+    return {"available": available, "total": len(allowed)}

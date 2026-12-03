@@ -22,7 +22,7 @@ from core.decorators import module_required
 from core.models import SchoolYear, Setting
 from plannings import services
 from plannings.forms import SlotForm, SlotGeneratorForm
-from plannings.models import CHOICES, DAYS, Availability, Campaign, Slot
+from plannings.models import DAYS, Availability, Campaign, Slot, evening_start
 
 MODULE = "planning_salle"
 
@@ -43,6 +43,28 @@ def _loss_confirmation_text(count: int) -> str:
     return "%d réponses seront perdues" % count
 
 
+def _detail_context(request, campaign, **extra) -> dict:
+    """Contexte commun de la fiche de campagne (grille de réponses, couverture, outils)."""
+    can_edit = permissions.can_edit(request.user, MODULE)
+    context = {
+        "page_title": campaign.label, "campaign": campaign,
+        "slots": list(Slot.objects.filter(campaign=campaign)),
+        "stats": services.campaign_stats(campaign), "days": services.by_day(campaign),
+        "grid": services.answer_grid(campaign, request.user),
+        "evening_start": evening_start(),
+        "can_edit": can_edit,
+        "can_answer": campaign.is_open and can_edit,
+        "generator_form": SlotGeneratorForm(campaign=campaign),
+        "editable_slots": can_edit and not campaign.published and not campaign.closed,
+        "can_empty_slots": (
+            can_edit and not campaign.published and
+            not campaign.closed and not Availability.objects.filter(campaign=campaign).exists()
+        ),
+    }
+    context.update(extra)
+    return context
+
+
 @module_required(MODULE)
 def planning_list(request):
     """Campagnes en cours et passées."""
@@ -61,20 +83,7 @@ def planning_list(request):
 def campaign_detail(request, pk):
     """Grille des créneaux et réponses."""
     campaign = get_object_or_404(Campaign.objects.select_related("year"), pk=pk)
-    slots = list(Slot.objects.filter(campaign=campaign))
-    mine = {item.slot_id: item for item in Availability.objects.filter(campaign=campaign, member=request.user)}
-    return render(request, "plannings/detail.html", {
-        "page_title": campaign.label, "campaign": campaign, "slots": slots, "mine": mine,
-        "stats": services.campaign_stats(campaign), "days": services.by_day(campaign),
-        "choice_options": CHOICES,
-        "can_edit": permissions.can_edit(request.user, MODULE),
-        "generator_form": SlotGeneratorForm(campaign=campaign),
-        "editable_slots": permissions.can_edit(request.user, MODULE) and not campaign.published and not campaign.closed,
-        "can_empty_slots": (
-            permissions.can_edit(request.user, MODULE) and not campaign.published and
-            not campaign.closed and not Availability.objects.filter(campaign=campaign).exists()
-        ),
-    })
+    return render(request, "plannings/detail.html", _detail_context(request, campaign))
 
 
 @module_required(MODULE)
@@ -82,7 +91,9 @@ def coverage(request, pk):
     """Couverture : créneaux sans gérant en évidence."""
     campaign = get_object_or_404(Campaign, pk=pk)
     stats = services.campaign_stats(campaign)
-    rows = sorted(stats["coverage"].values(), key=lambda row: (row["covered"], row["slot"].weekday))
+    day_order = {day: index for index, (day, _label) in enumerate(DAYS)}
+    rows = sorted(stats["coverage"].values(),
+                  key=lambda row: (row["covered"], day_order.get(row["slot"].weekday, 7), row["slot"].start_time))
     return render(request, "plannings/coverage.html", {
         "page_title": _("Couverture"), "campaign": campaign, "stats": stats, "rows": rows,
     })
@@ -90,24 +101,35 @@ def coverage(request, pk):
 
 @module_required(MODULE)
 def my_availabilities(request):
-    """Mes réponses, toutes campagnes confondues."""
-    items = (Availability.objects.filter(member=request.user).select_related("campaign", "slot")
-             .order_by("-campaign__start_date", "slot__weekday", "slot__start_time"))
+    """Mes disponibilités, toutes campagnes confondues : les créneaux que j'ai cochés."""
+    day_order = {day: index for index, (day, _label) in enumerate(DAYS)}
+    answers = (Availability.objects.filter(member=request.user, available=True)
+               .select_related("campaign", "slot"))
+    items = sorted((item for item in answers if services.may_answer(request.user, item.slot)),
+                   key=lambda item: (-item.campaign.start_date.toordinal(),
+                                     day_order.get(item.slot.weekday, 7), item.slot.start_time))
     return render(request, "plannings/mine.html", {"page_title": _("Mes disponibilités"), "items": items})
 
 
 @module_required(MODULE, edit=True)
 @require_POST
-def save_availability(request):
-    slot = get_object_or_404(Slot, pk=request.POST.get("slot"))
-    choice = request.POST.get("choice", "yes")
+def save_grid(request, pk):
+    """Enregistre la grille de réponses : case cochée = disponible, décochée = indisponible."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    checked = set()
+    for raw in request.POST.getlist("creneaux"):
+        try:
+            checked.add(int(raw))
+        except (TypeError, ValueError):
+            continue
     try:
-        services.save_availability(request.user, slot.campaign, slot, choice, request.POST.get("note", ""))
+        result = services.save_grid(request.user, campaign, checked, request.POST.get("note", ""))
     except ValueError as exc:
         messages.error(request, str(exc))
-        return redirect("plannings:campaign_detail", pk=slot.campaign_id)
-    messages.success(request, _("Réponse enregistrée."))
-    return redirect("plannings:campaign_detail", pk=slot.campaign_id)
+    else:
+        messages.success(request, _("Disponibilités enregistrées : %(n)d créneau(x) disponible(s) sur %(total)d.") % {
+            "n": result["available"], "total": result["total"]})
+    return redirect("plannings:campaign_detail", pk=pk)
 
 
 @module_required(MODULE, edit=True)
@@ -223,18 +245,11 @@ def slot_generate(request, pk):
         return redirect("plannings:campaign_detail", pk=pk)
 
     def show_preview(form, payload=None, result=None, token=None, lost=0, confirm_text=""):
-        mine = {item.slot_id: item for item in Availability.objects.filter(campaign=campaign, member=request.user)}
-        return render(request, "plannings/detail.html", {
-            "page_title": campaign.label, "campaign": campaign,
-            "slots": list(Slot.objects.filter(campaign=campaign)), "mine": mine,
-            "stats": services.campaign_stats(campaign), "days": services.by_day(campaign),
-            "choice_options": CHOICES, "can_edit": True,
-            "generator_form": form, "editable_slots": True,
-            "can_empty_slots": not campaign.closed and not Availability.objects.filter(campaign=campaign).exists(),
-            "generation_preview": result, "generation_token": token,
-            "generation_payload": payload, "lost_answers": lost,
-            "confirmation_text": confirm_text,
-        })
+        return render(request, "plannings/detail.html", _detail_context(
+            request, campaign, generator_form=form, editable_slots=True,
+            generation_preview=result, generation_token=token, generation_payload=payload,
+            lost_answers=lost, confirmation_text=confirm_text,
+        ))
 
     if request.POST.get("signed_payload"):
         token = request.POST["signed_payload"]
@@ -243,6 +258,7 @@ def slot_generate(request, pk):
         except (BadSignature, SignatureExpired):
             messages.error(request, _("L'aperçu a expiré ou n'est plus valide. Recommencez la génération."))
             return redirect("plannings:campaign_detail", pk=pk)
+        data.pop("boarders_only", None)  # ancien jeton : la plage du soir est toujours réservée aux internes
         data["weekdays"] = [int(value) for value in data["weekdays"]]
         data["start"] = time.fromisoformat(data["start"])
         data["end"] = time.fromisoformat(data["end"])
@@ -312,7 +328,7 @@ def slot_generate(request, pk):
                   if cleaned["pause_start"] else None),
         "soir": ([cleaned["soir_start"].isoformat(), cleaned["soir_end"].isoformat()]
                  if cleaned["include_evening"] else None),
-        "boarders_only": cleaned["boarders_only"], "mode": cleaned["mode"],
+        "mode": cleaned["mode"],
     }
     token = signing.dumps(data, salt="plannings.slot_generation")
     result = services.generate_slots(
@@ -320,7 +336,7 @@ def slot_generate(request, pk):
         pas=data["pas"], capacity=data["capacity"], label=data["label"],
         pause=(cleaned["pause_start"], cleaned["pause_end"]) if cleaned["pause_start"] else None,
         soir=(cleaned["soir_start"], cleaned["soir_end"]) if cleaned["include_evening"] else None,
-        boarders_only=data["boarders_only"], mode=data["mode"], dry_run=True,
+        mode=data["mode"], dry_run=True,
     )
     result["by_day"] = _preview_by_day(result)
     lost = Availability.objects.filter(campaign=campaign).count() if data["mode"] == "remplacer" else 0
@@ -353,14 +369,13 @@ def export(request, pk):
     response["Content-Disposition"] = 'attachment; filename="planning-%s.csv"' % campaign.pk
     response.write("\ufeff")
     writer = csv.writer(response, delimiter=";")
-    writer.writerow(["Jour", "Créneau", "Intitulé", "Gérants", "En attente", "Indisponibles"])
+    writer.writerow(["Jour", "Créneau", "Intitulé", "Disponibles", "Indisponibles"])
     for row in services.by_day(campaign):
         writer.writerow([row["label"], "%s–%s" % (row["slot"].start_time.strftime("%H:%M"),
                                                   row["slot"].end_time.strftime("%H:%M")),
                          row["slot"].label,
-                         ", ".join(str(item.member) for item in row["yes"]),
-                         ", ".join(str(item.member) for item in row["maybe"]),
-                         ", ".join(str(item.member) for item in row["no"])])
+                         ", ".join(str(item.member) for item in row["available"]),
+                         ", ".join(str(item.member) for item in row["unavailable"])])
     audit.log(request.user, "planning.campaign_updated", MODULE, campaign, "Export du planning")
     return response
 
