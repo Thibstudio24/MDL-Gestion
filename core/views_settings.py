@@ -156,6 +156,15 @@ def brand(request):
     })
 
 
+def _sender_warning(mail: dict) -> bool:
+    """Un expéditeur différent du compte SMTP n'est pas une boîte déclarée sur l'hébergeur."""
+    from email.utils import parseaddr
+
+    sender = parseaddr(mail.get("from", ""))[1].strip().lower()
+    declared = parseaddr(mail.get("user", ""))[1].strip().lower()
+    return bool(mail.get("enabled") and (not sender or not declared or sender != declared))
+
+
 @administrator_required
 def years(request):
     form = YearForm(request.POST or None)
@@ -296,6 +305,17 @@ def smtp(request):
     data = Setting.data().get("mail", {})
     initial = dict(data)
     initial["mail_from"] = data.get("from", "")
+    initial["reply_to"] = Setting.brand().get("contact") or data.get("reply_to", "")
+    if request.method == "POST" and request.POST.get("action") == "use_contact":
+        contact = Setting.brand().get("contact") or ""
+        if not contact:
+            messages.error(request, _("Renseignez d'abord l'adresse de contact dans Réglages → Marque."))
+        else:
+            payload = dict(data, **{"from": contact})
+            Setting.update_section("mail", {"from": contact})
+            _apply_mail_settings(payload, data.get("password", ""))
+            messages.success(request, _("Adresse d'envoi remplacée par l'adresse de contact."))
+        return redirect("settings:settings_smtp")
     form = SmtpForm(request.POST or None, initial=initial)
     if request.method == "POST":
         form = SmtpForm(request.POST)
@@ -316,6 +336,7 @@ def smtp(request):
         "form": form, "page_title": "Envois (SMTP)", "tab": "smtp", "tabs": _tabs("smtp"),
         "queue": _outbox_preview(),
         "masked": "***" if data.get("password") else "",
+        "sender_warning": _sender_warning(data),
     })
 
 
@@ -402,6 +423,7 @@ def _apply_mail_settings(payload: dict, mot_de_passe: str = "") -> None:
     if mail.get("from"):
         settings.DEFAULT_FROM_EMAIL = mail["from"]
         settings.SERVER_EMAIL = mail["from"]
+    settings.EMAIL_REPLY_TO = mail.get("reply_to") or Setting.brand().get("contact") or ""
     if mail.get("rate_per_minute"):
         settings.MAIL_RATE_PER_MINUTE = int(mail["rate_per_minute"])
     if not getattr(settings, "TESTING", False):

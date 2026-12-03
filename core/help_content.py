@@ -240,10 +240,10 @@ Planning de la salle → **Créer une campagne** : libellé, description, pério
 semestre ou année entière), date d'ouverture, date de clôture des réponses et durée d'un
 créneau en minutes.
 
-Six créneaux types sont créés automatiquement (permanences du lundi au vendredi de 12 h à 13 h
-et ouverture du foyer le vendredi de 16 h à 18 h, deux gérants par créneau). Vous pouvez en
-ajouter d'autres — jour, horaire, intitulé, nombre de gérants — ou supprimer ceux qui ne
-servent pas.
+Les cinq créneaux types du midi sont proposés par défaut. Sur la campagne, on règle une plage,
+l'app découpe automatiquement les créneaux selon la durée choisie ; les doublons sont ignorés.
+L'aperçu liste les créneaux, pauses et résidus avant confirmation. Il reste possible d'ajouter
+un créneau isolé pour une exception.
 
 Chaque membre répond **Disponible**, **Si besoin** ou **Indisponible** sur chaque créneau, avec
 une note libre s'il le faut (« seulement jusqu'à 12 h 30 »). Une seule réponse par membre et

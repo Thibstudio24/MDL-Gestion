@@ -67,7 +67,7 @@ def today():
 _CLES_MAIL = ["MAIL_ENABLED", "EMAIL_BACKEND", "EMAIL_HOST", "EMAIL_PORT",
               "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "EMAIL_USE_SSL",
               "EMAIL_USE_TLS", "DEFAULT_FROM_EMAIL", "SERVER_EMAIL",
-              "MAIL_RATE_PER_MINUTE"]
+              "EMAIL_REPLY_TO", "MAIL_RATE_PER_MINUTE"]
 
 
 @pytest.fixture(autouse=True)

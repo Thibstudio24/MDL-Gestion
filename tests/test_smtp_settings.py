@@ -112,6 +112,90 @@ def test_lien_invitation_est_absolu_sans_base_url(db, settings):
     assert "https://mdl-test.alwaysdata.net/inviter/" in corps
 
 
+def test_gabarit_invitation_texte_date_code_et_titre_non_duplique(db, settings):
+    from datetime import datetime
+
+    from django.utils import timezone
+
+    from accounts import services as comptes
+    from core.models import Setting
+    from tests.factories import make_role
+
+    settings.BASE_URL = "https://mdl-test.alwaysdata.net"
+    Setting.update_section("branding", {
+        "nom": "MDL Eiffel", "lycee": "Gustave Eiffel", "contact": "mdl@example.test",
+        "courtoisie": "tu",
+    })
+    user, invitation = comptes.create_member(
+        email="jean@example.test", first_name="Jean", last_name="Martin",
+        role=make_role("Trésorier"), display_function="Trésorier",
+    )
+    invitation.expires_at = timezone.make_aware(datetime(2026, 9, 27, 9, 12))
+    invitation.save(update_fields=["expires_at"])
+    corps = comptes.render_invitation_email(invitation)
+
+    assert corps.startswith("Bonjour Jean,")
+    assert "https://mdl-test.alwaysdata.net/inviter/" in corps
+    assert invitation.code in corps
+    assert "27/09/2026 à 09:12" in corps
+    assert "Invitation à rejoindre" not in corps
+    assert "— La MDL Eiffel" in corps
+
+
+def test_invitation_vous_et_relance_creent_un_seul_outbox(db, settings):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from accounts import services as comptes
+    from core.models import Setting
+    from mail.models import Outbox
+    from tests.factories import make_role
+
+    Setting.update_section("branding", {"nom": "MDL Eiffel", "courtoisie": "vous",
+                                        "contact": "bureau@example.test"})
+    user, invitation = comptes.create_member(
+        email="vous@example.test", first_name="Jean", last_name="Martin",
+        role=make_role("Trésorier"),
+    )
+    corps = comptes.render_invitation_email(invitation)
+    assert "Bonjour Jean," in corps
+    assert "vous propose" in corps
+    assert "votre compte" in corps
+    assert "donnez ce code" in corps
+    assert "Écrivez-nous à bureau@example.test" in corps
+    item = comptes.send_invitation_email(invitation)
+    assert Outbox.objects.count() == 1
+    assert item.html_body
+    assert item.reply_to == "bureau@example.test"
+
+    invitation.expires_at = timezone.now() + timedelta(days=1)
+    invitation.save(update_fields=["expires_at"])
+    relance = comptes.send_invitation_email(invitation, reminder=True)
+    assert Outbox.objects.count() == 2
+    assert "Ton invitation expire demain" not in relance.text_body
+    assert "Votre invitation" in relance.text_body
+    assert "expire demain" in relance.text_body
+
+
+def test_from_email_utilise_le_nom_de_l_association(db, settings):
+    from core.models import Setting
+    from mail.services import _from_email
+
+    Setting.update_section("branding", {"nom": "MDL Eiffel"})
+    settings.DEFAULT_FROM_EMAIL = "mdl@tondomaine.alwaysdata.net"
+    assert _from_email() == "MDL Eiffel <mdl@tondomaine.alwaysdata.net>"
+
+
+def test_queue_email_fusionne_les_doublons_recents(db):
+    from mail.models import Outbox
+
+    first = queue_email(to_email="same@example.test", subject="Invitation", text_body="Body", kind="invitation")
+    second = queue_email(to_email="same@example.test", subject="Invitation", text_body="Body", kind="invitation")
+    assert first.pk == second.pk
+    assert Outbox.objects.count() == 1
+
+
 def test_panne_notification_ne_pas_accuse_le_smtp(db, admin_client, monkeypatch):
     import notifications.services as notif
     from accounts import services as comptes

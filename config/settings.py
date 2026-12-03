@@ -301,7 +301,8 @@ EMAIL_HOST_USER = cfg("mail", "user", "", "MDL_EMAIL_USER")
 EMAIL_HOST_PASSWORD = cfg("mail", "password", "", "MDL_EMAIL_PASSWORD")
 EMAIL_USE_SSL = cfg("mail", "use_ssl", EMAIL_PORT == 465, "MDL_EMAIL_SSL")
 EMAIL_USE_TLS = cfg("mail", "use_tls", EMAIL_PORT == 587, "MDL_EMAIL_TLS")
-DEFAULT_FROM_EMAIL = cfg("mail", "from", "mdl@localhost", "MDL_EMAIL_FROM")
+DEFAULT_FROM_EMAIL = cfg("mail", "from", "mdl@tondomaine.alwaysdata.net", "MDL_EMAIL_FROM")
+EMAIL_REPLY_TO = cfg("mail", "reply_to", "", "MDL_EMAIL_REPLY_TO")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_SUBJECT_PREFIX = ""
 EMAIL_TIMEOUT = int(cfg("mail", "timeout", 20, "MDL_EMAIL_TIMEOUT"))

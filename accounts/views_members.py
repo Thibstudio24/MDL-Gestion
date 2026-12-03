@@ -85,42 +85,15 @@ def invite(request):
         message=data["message"], actor=request.user, boarder=data["is_boarder"],
     )
     link = _absolute(request, invitation.accept_url())
-    etat = _send_invitation(user, invitation)
+    try:
+        etat = services.send_invitation_email(invitation, actor=request.user).status
+    except Exception:  # noqa: BLE001 - le code reste transmissible à la main si la file échoue
+        etat = None
     log(request.user, "member.created", "members", user,
         "Membre créé et invité : %(email)s" % {"email": user.email}, request=request)
     messages.success(request, _("Invitation créée pour %(email)s.") % {"email": user.email})
     _alerte_envoi(request, etat, invitation, link)
     return redirect("members:members_detail", pk=user.pk)
-
-
-def _send_invitation(user, invitation):
-    """Renvoie le statut du courriel (« sent », « queued », « sending ») ou None.
-
-    Une panne de notification in-app ou de push ne doit jamais être présentée
-    comme une panne SMTP : chaque canal a son propre filet de sécurité. Seul
-    l'état réel du courriel en file décide de l'alerte affichée.
-    """
-    from mail.services import queue_email
-    from notifications.services import notify
-
-    try:
-        item = queue_email(to_email=user.email, recipient_user=user,
-                           subject="Invitation à rejoindre l'association",
-                           text_body=services.render_invitation_email(invitation),
-                           kind="invitation", immediat=True)
-    except Exception:  # noqa: BLE001 - sans file, le code reste transmissible à la main
-        return None
-    try:
-        notify(user, "invitation", "Vous êtes invité·e à rejoindre l'association",
-               "Ouvrez le lien reçu pour choisir votre mot de passe.", url=invitation.accept_url())
-    except Exception:  # noqa: BLE001 - une notification n'est pas un courriel
-        pass
-    try:
-        invitation.delivered = True
-        invitation.save(update_fields=["delivered"])
-    except Exception:  # noqa: BLE001
-        pass
-    return item.status
 
 
 def _alerte_envoi(request, etat, invitation, lien: str = "") -> None:
@@ -403,7 +376,11 @@ def invitation_resend(request, pk: int):
         messages.error(request, _("Aucune invitation en cours pour ce compte."))
         return redirect("members:members_detail", pk=pk)
     invitation.renew()
-    _alerte_envoi(request, _send_invitation(member, invitation), invitation)
+    try:
+        etat = services.send_invitation_email(invitation, actor=request.user).status
+    except Exception:  # noqa: BLE001 - le code reste transmissible à la main si la file échoue
+        etat = None
+    _alerte_envoi(request, etat, invitation)
     log(request.user, "member.invitation_resent", "members", member, "Invitation renvoyée", request=request)
     messages.success(request, _("Invitation renvoyée (nouveau lien, nouveau code)."))
     return redirect("members:members_detail", pk=pk)

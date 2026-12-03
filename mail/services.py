@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
+from email.utils import formataddr, parseaddr
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -21,7 +23,7 @@ READ_RETENTION_DAYS = 180
 
 def queue_email(*, to_email: str, recipient_user=None, subject: str, text_body: str,
                 kind: str = "", urgent: bool = False, notification=None,
-                immediat: bool = False) -> Outbox:
+                immediat: bool = False, html_body: str = "", reply_to: str = "") -> Outbox:
     """Met un courriel en file.
 
     Avec ``immediat`` (courriels unitaires : invitation, réinitialisation de mot
@@ -33,9 +35,18 @@ def queue_email(*, to_email: str, recipient_user=None, subject: str, text_body: 
     """
     from mail.models import Outbox
 
-    item = Outbox.objects.create(to_email=to_email[:254], recipient_user=recipient_user,
-                                 subject=subject[:200], text_body=text_body or subject,
-                                 kind=kind[:20], urgent=bool(urgent))
+    if not reply_to:
+        reply_to = _reply_to()
+    depuis = timezone.now() - timedelta(minutes=10)
+    item = Outbox.objects.filter(
+        to_email__iexact=to_email[:254], subject=subject[:200], kind=kind[:20], queued_at__gte=depuis,
+    ).order_by("-queued_at").first()
+    if item is None:
+        item = Outbox.objects.create(
+            to_email=to_email[:254], recipient_user=recipient_user, subject=subject[:200],
+            text_body=text_body or subject, html_body=html_body or "", reply_to=reply_to[:254],
+            kind=kind[:20], urgent=bool(urgent),
+        )
     if immediat and getattr(settings, "MAIL_ENABLED", False) and not getattr(settings, "TESTING", False):
         _try_send(item)
     return item
@@ -82,7 +93,10 @@ def _try_send(item) -> bool:
     try:
         message = EmailMultiAlternatives(subject=item.subject, body=item.text_body,
                                          from_email=_from_email(), to=[item.to_email],
+                                         reply_to=[item.reply_to or _reply_to()] if (item.reply_to or _reply_to()) else [],
                                          connection=_connexion_smtp())
+        if item.html_body:
+            message.attach_alternative(item.html_body, "text/html")
         message.send(fail_silently=False)
         item.status = "sent"
         item.sent_at = timezone.now()
@@ -117,16 +131,24 @@ def drain_outbox(limit: int = 30) -> dict[str, int]:
 
 
 def _from_email() -> str:
-    brand = None
+    from core.models import Setting
+
+    try:
+        name = Setting.display_name()
+    except Exception:  # pragma: no cover - permet un envoi pendant la toute première installation
+        name = "MDL"
+    sender = getattr(settings, "DEFAULT_FROM_EMAIL", "") or "mdl@localhost"
+    address = parseaddr(sender)[1] or sender
+    return formataddr((name, address))
+
+
+def _reply_to() -> str:
     try:
         from core.models import Setting
 
-        brand = Setting.brand()
-    except Exception:  # pragma: no cover - base non migrée
-        brand = {}
-    name = (brand or {}).get("association") or "MDL"
-    sender = getattr(settings, "DEFAULT_FROM_EMAIL", "") or "mdl@localhost"
-    return "%s <%s>" % (name, sender) if "<" not in sender else sender
+        return (Setting.brand().get("contact") or getattr(settings, "EMAIL_REPLY_TO", "") or "").strip()
+    except Exception:  # pragma: no cover - base pas encore migrée
+        return (getattr(settings, "EMAIL_REPLY_TO", "") or "").strip()
 
 
 def send_test_email(to_email: str) -> None:
@@ -137,6 +159,7 @@ def send_test_email(to_email: str) -> None:
     message = EmailMultiAlternatives(subject="Test de messagerie",
                                      body="Ce message confirme que le SMTP est correctement configuré.",
                                      from_email=_from_email(), to=[to_email],
+                                     reply_to=[_reply_to()] if _reply_to() else [],
                                      connection=_connexion_smtp())
     message.send(fail_silently=False)
 

@@ -127,9 +127,9 @@ def identity(request):
         data = dict(form.cleaned_data)
         config = instance.read_instance() if hasattr(instance, "read_instance") else {}
         branding = dict(config.get("branding") or {})
-        branding.update({"association": data["nom"], "sigle": data["sigle"], "school": data["lycee"],
-                         "city": data["ville"], "contact": data["contact"],
-                         "primary_color": data["couleur_principale"]})
+        branding.update({"nom": data["nom"], "sigle": data["sigle"], "lycee": data["lycee"],
+                         "ville": data["ville"], "contact": data["contact"],
+                         "couleur_principale": data["couleur_principale"]})
         config["branding"] = branding
         _ensure_secret_key(config)
         instance.write_instance(config)

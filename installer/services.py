@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from email.utils import parseaddr
 from typing import Any
 
 from django.conf import settings
@@ -89,6 +90,18 @@ def prerequisites() -> list[dict[str, Any]]:
         "blocking": False,
         "detail": "Europe/Paris (semaines commençant le lundi, dates en d/m/Y).",
     })
+    mail = instance.cfg_section("mail")
+    if mail.get("enabled"):
+        sender = parseaddr(mail.get("from", ""))[1].strip().lower()
+        declared = parseaddr(mail.get("user", ""))[1].strip().lower()
+        declared_ok = bool(sender and declared and sender == declared)
+        checks.append({
+            "label": "Adresse d'expédition déclarée chez l'hébergeur",
+            "ok": declared_ok,
+            "blocking": True,
+            "detail": ("L'expéditeur doit être la boîte déclarée utilisée pour le SMTP "
+                       "(mail.from = mail.user). Corrigez l'adresse dans Réglages → Envois."),
+        })
     return checks
 
 

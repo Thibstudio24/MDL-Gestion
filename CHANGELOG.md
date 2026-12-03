@@ -46,6 +46,11 @@ Première version livrée d'un bloc.
   typés du lundi au dimanche avec capacité, réponses disponible / si besoin / indisponible,
   contrôle de couverture, relance des non-répondants, clôture, export CSV et PDF A4 paysage
   (grille + synthèse par membre).
+  Générateur de créneaux par plage et durée avec aperçu signé, pause, créneaux du soir,
+  idempotence et remplacement protégé des réponses existantes.
+* Invitations : corps texte et HTML maintenables par gabarits, échéance locale précise,
+  tutoiement/vouvoiement, réponse vers le contact de l'association et notification e-mail
+  transactionnelle unique, avec relance à J-1.
 * Planning de ménage : 5 tâches types, allocation déterministe et équitable, preuve photo
   exigée, validation ou renvoi motivé, photos purgées 180 jours après validation.
 * Messagerie : diffusions descendantes, accusés de lecture, envoi programmé, file `Outbox`

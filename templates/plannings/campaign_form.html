@@ -2,7 +2,7 @@
 {% load ui %}
 {% block content %}
 <div class="page-head"><div><h2 class="page-heading">Nouvelle campagne</h2>
-<p class="page-help">Les créneaux types (permanences du midi, ouverture du foyer du vendredi) sont créés automatiquement et restent modifiables.</p></div>
+<p class="page-help">Vous pouvez créer tout de suite les cinq créneaux types du midi, puis les modifier ou générer une plage complète.</p></div>
 <div class="page-actions"><a class="btn btn-ghost btn-sm" href="{% url 'plannings:planning_list' %}">Retour</a></div></div>
 <div class="card"><div class="card-body"><form method="post">{% csrf_token %}
 <div class="form-grid">{% include "partials/_form.html" %}</div>

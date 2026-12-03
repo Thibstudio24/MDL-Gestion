@@ -1,0 +1,19 @@
+<div>
+  <p>{% if prenom %}Bonjour {{ prenom }},{% else %}Bonjour,{% endif %}</p>
+  {% if reminder %}
+  <p>{% if vous %}Votre invitation pour rejoindre l'association expire demain, le {{ expiration }}.{% else %}Ton invitation pour rejoindre l'association expire demain, le {{ expiration }}.{% endif %}</p>
+  {% else %}
+  <p>Le bureau de la {{ association }}{{ lycee }} {% if vous %}vous propose{% else %}te propose{% endif %} de rejoindre l'association en tant que {{ fonction }}.</p>
+  <p>{% if vous %}Pour activer votre compte, ouvrez ce lien et choisissez votre mot de passe :{% else %}Pour activer ton compte, ouvre ce lien et choisis ton mot de passe :{% endif %}</p>
+  {% endif %}
+  <p><a href="{{ lien }}" style="display:inline-block;padding:10px 16px;background:#33556e;color:#fff;text-decoration:none;border-radius:4px">Activer mon compte</a></p>
+  <p>{% if vous %}Si le lien ne s'ouvre pas (téléphone, messagerie qui coupe les URL), donnez ce code à l'administration :{% else %}Si le lien ne s'ouvre pas (téléphone, messagerie qui coupe les URL), donne ce code à l'administration :{% endif %} <strong>{{ code }}</strong></p>
+  {% if reminder %}
+  <p>Le lien et le code expirent demain, le {{ expiration }}. Ils sont personnels et à usage unique.</p>
+  <p>{% if vous %}Vous pouvez encore activer votre compte, nous serons heureux de vous accueillir !{% else %}Tu peux encore activer ton compte, nous serons heureux de t'accueillir !{% endif %}</p>
+  {% else %}
+  <p>Le lien et le code expirent le {{ expiration }}. Ils sont personnels et à usage unique.</p>
+  <p>{% if contact %}{% if vous %}Un souci ? Écrivez-nous à {{ contact }} ou demandez à un membre du bureau.{% else %}Un souci ? Écris-nous à {{ contact }} ou demande à un membre du bureau.{% endif %}{% else %}{% if vous %}Un souci ? Demandez à un membre du bureau.{% else %}Un souci ? Demande à un membre du bureau.{% endif %}{% endif %}</p>
+  {% endif %}
+  <p>— La {{ signature }}</p>
+</div>
