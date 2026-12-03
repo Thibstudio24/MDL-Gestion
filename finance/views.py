@@ -550,10 +550,13 @@ def lock_create(request):
     year = _year(request)
     if year is None:
         return aucune_annee(request)
-    month = int(request.POST.get("month", 0))
-    year_number = int(request.POST.get("year_number", 0))
+    form = LockForm(year, request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Clôture invalide : %(errors)s") % {"errors": form.errors.as_text()})
+        return redirect("finance:locks")
+    month, year_number = (int(value) for value in form.cleaned_data["month"].split("-"))
     try:
-        services.lock_month(year, month, year_number, request.user, request.POST.get("note", ""))
+        services.lock_month(year, month, year_number, request.user, form.cleaned_data["note"])
     except FinanceError as exc:
         return _fail(request, exc, "finance:locks")
     messages.success(request, _("Mois %(mois)02d/%(annee)d clôturé.") % {"mois": month, "annee": year_number})

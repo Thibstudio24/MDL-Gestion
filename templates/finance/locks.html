@@ -19,7 +19,7 @@
   <input type="text" name="reason" placeholder="Motif de réouverture" required maxlength="240" style="width:220px">
   <button class="btn btn-ghost btn-sm" data-confirm-click="Rouvrir ce mois ? Vous devrez vous ré-authentifier.">Rouvrir</button></form>
   {% else %}<form method="post" action="{% url 'finance:lock_create' %}" style="display:inline">{% csrf_token %}
-  <input type="hidden" name="month" value="{{ item.month }}"><input type="hidden" name="year_number" value="{{ item.year }}">
+  <input type="hidden" name="month" value="{{ item.month }}-{{ item.year }}">
   <button class="btn btn-ghost btn-sm">Clôturer</button></form>{% endif %}</td></tr>
 {% endfor %}</tbody></table></div></div></div>
 {% endblock %}

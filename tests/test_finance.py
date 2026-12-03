@@ -126,6 +126,15 @@ class TestCloture:
         with pytest.raises(FinanceError):
             services.lock_month(year, 6, year.start_date.year + 1, admin)
 
+    def test_creation_cloture_refuse_une_periode_invalide_avec_message(self, admin_client, year):
+        response = admin_client.post("/tresorerie/clotures/creer/", {
+            "month": "pas-une-periode", "note": "",
+        }, follow=True)
+
+        assert response.status_code == 200
+        assert not MonthLock.objects.filter(year=year).exists()
+        assert any("Clôture invalide" in str(message) for message in response.context["messages"])
+
 
 class TestSuppression:
     def test_motif_obligatoire(self, year, bank, admin):
