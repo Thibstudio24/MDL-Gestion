@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import pytest
+from django.urls import reverse
+from django.utils import timezone
 
 from mail import services
 from mail.models import Broadcast, Outbox, Recipient
@@ -75,6 +77,28 @@ class TestDiffusions:
         assert services.send_scheduled() == 0
         broadcast.refresh_from_db()
         assert broadcast.status == "scheduled"
+
+    def test_programmation_depuis_le_formulaire(self, admin_client, broadcast):
+        scheduled_at = timezone.localtime(timezone.now() + timezone.timedelta(hours=2))
+
+        response = admin_client.post(reverse("mail:schedule", args=[broadcast.pk]), {
+            "scheduled_at": scheduled_at.strftime("%Y-%m-%dT%H:%M"),
+        })
+
+        assert response.status_code == 302
+        broadcast.refresh_from_db()
+        assert broadcast.status == "scheduled"
+        assert broadcast.scheduled_at is not None
+
+    def test_programmation_invalide_affiche_une_erreur(self, admin_client, broadcast):
+        response = admin_client.post(reverse("mail:schedule", args=[broadcast.pk]), {
+            "scheduled_at": "pas-une-date",
+        }, follow=True)
+
+        assert response.status_code == 200
+        broadcast.refresh_from_db()
+        assert broadcast.status == "draft"
+        assert any("Date programmée invalide" in str(message) for message in response.context["messages"])
 
     def test_annulation(self, broadcast, admin):
         services.cancel_broadcast(broadcast, admin)

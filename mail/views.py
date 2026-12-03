@@ -27,6 +27,13 @@ class BroadcastForm(forms.ModelForm):
                    "roles": forms.CheckboxSelectMultiple()}
 
 
+class ScheduleForm(forms.Form):
+    scheduled_at = forms.DateTimeField(
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S"],
+        widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+    )
+
+
 @module_required(MODULE)
 def mail_inbox(request):
     """Ma boîte de réception : messages du bureau, non lus en tête."""
@@ -113,12 +120,12 @@ def cancel(request, pk):
 @require_POST
 def schedule(request, pk):
     broadcast = get_object_or_404(Broadcast, pk=pk)
-    raw = request.POST.get("scheduled_at", "")
-    try:
-        when = timezone.datetime.fromisoformat(raw)
-    except (ValueError, TypeError):
-        messages.error(request, _("Date programmée invalide."))
+    form = ScheduleForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Date programmée invalide : %(errors)s")
+                       % {"errors": form.errors.as_text()})
         return redirect("mail:admin_detail", pk=pk)
+    when = form.cleaned_data["scheduled_at"]
     if timezone.is_naive(when):
         when = timezone.make_aware(when)
     try:
