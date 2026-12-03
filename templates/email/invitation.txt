@@ -1,0 +1,19 @@
+{% autoescape off %}
+{% if prenom %}Bonjour {{ prenom }},{% else %}Bonjour,{% endif %}
+
+{% if reminder %}{% if vous %}Votre invitation pour rejoindre l'association expire demain, le {{ expiration }}.{% else %}Ton invitation pour rejoindre l'association expire demain, le {{ expiration }}.{% endif %}
+{% else %}Le bureau de la {{ association }}{{ lycee }} {% if vous %}vous propose{% else %}te propose{% endif %} de rejoindre l'association en tant que {{ fonction }}.
+
+{% if vous %}Pour activer votre compte, ouvrez ce lien et choisissez votre mot de passe :{% else %}Pour activer ton compte, ouvre ce lien et choisis ton mot de passe :{% endif %}
+{% endif %}{{ lien }}
+
+{% if vous %}Si le lien ne s'ouvre pas (téléphone, messagerie qui coupe les URL), donnez ce code à l'administration :{% else %}Si le lien ne s'ouvre pas (téléphone, messagerie qui coupe les URL), donne ce code à l'administration :{% endif %} {{ code }}
+{% if reminder %}Le lien et le code expirent demain, le {{ expiration }}. Ils sont personnels et à usage unique.
+
+{% if vous %}Vous pouvez encore activer votre compte, nous serons heureux de vous accueillir !{% else %}Tu peux encore activer ton compte, nous serons heureux de t'accueillir !{% endif %}
+{% else %}Le lien et le code expirent le {{ expiration }}. Ils sont personnels et à usage unique.
+
+{% if contact %}{% if vous %}Un souci ? Écrivez-nous à {{ contact }} ou demandez à un membre du bureau.{% else %}Un souci ? Écris-nous à {{ contact }} ou demande à un membre du bureau.{% endif %}{% else %}{% if vous %}Un souci ? Demandez à un membre du bureau.{% else %}Un souci ? Demande à un membre du bureau.{% endif %}{% endif %}{% endif %}
+
+— La {{ signature }}
+{% endautoescape %}

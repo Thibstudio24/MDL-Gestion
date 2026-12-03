@@ -1,6 +1,8 @@
 """Planning de la salle : campagnes, créneaux, réponses, couverture, clôture."""
 from __future__ import annotations
 
+from datetime import time
+
 import pytest
 from django.utils import timezone
 
@@ -10,6 +12,8 @@ from plannings.models import Availability, Slot
 
 class TestAjoutCreneau:
     def test_creation_accepte_une_heure_et_str_fonctionne(self, admin_client, campaign):
+        campaign.published = False
+        campaign.save(update_fields=["published"])
         response = admin_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
             "weekday": "1", "start_time": "12:00", "end_time": "13:00",
             "capacity": "2", "label": "Permanence",
@@ -20,6 +24,8 @@ class TestAjoutCreneau:
         assert str(slot) == "Lundi 12:00–13:00"
 
     def test_fin_inferieure_ou_egale_au_debut_est_refusee_avec_message(self, admin_client, campaign):
+        campaign.published = False
+        campaign.save(update_fields=["published"])
         response = admin_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
             "weekday": "1", "start_time": "12:00", "end_time": "12:00",
             "capacity": "2", "label": "Permanence",
@@ -41,6 +47,16 @@ class TestAjoutCreneau:
         assert response.status_code == 200
         assert Slot.objects.filter(campaign=campaign).count() == 0
         assert any("clôturée" in str(message) for message in response.context["messages"])
+
+    def test_capacite_zero_est_refusee_sans_500(self, admin_client, campaign):
+        campaign.published = False
+        campaign.save(update_fields=["published"])
+        response = admin_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
+            "weekday": "1", "start_time": "12:00", "end_time": "13:00",
+            "capacity": "0", "label": "Permanence",
+        }, follow=True)
+        assert response.status_code == 200
+        assert Slot.objects.filter(campaign=campaign).count() == 0
 
 
 @pytest.fixture
@@ -146,6 +162,139 @@ class TestPublication:
         assert services.close_expired_campaigns() == 1
         campaign.refresh_from_db()
         assert campaign.closed is True
+
+
+class TestGeneration:
+    def test_formulaire_reprend_reglages_salle_et_duree_campagne(self, campaign):
+        from core.models import Setting
+        from plannings.forms import SlotGeneratorForm
+
+        Setting.update_section("salle", {
+            "jour_debut": 2, "jour_fin": 4, "day_start": "09:00", "day_end": "17:00",
+            "pas_minutes": 45, "soir_debut": "18:30", "soir_fin": "20:30",
+        })
+        campaign.slot_duration = 30
+        form = SlotGeneratorForm(campaign=campaign)
+        assert form["weekdays"].value() == ["2", "3", "4"]
+        assert form["start"].value() == "09:00"
+        assert form["end"].value() == "17:00"
+        assert form["pas"].value() == 30
+        assert form["soir_start"].value() == "18:30"
+        assert form["soir_end"].value() == "20:30"
+
+    def test_plage_sur_deux_jours_cree_huit_creneaux_avec_bornes_exactes(self, campaign):
+        result = services.generate_slots(
+            campaign, weekdays=[1, 3], start=time(12), end=time(14), pas=30,
+            capacity=2, label="Permanence",
+        )
+        assert result["total"] == 8
+        assert {slot.weekday for slot in result["crees"]} == {1, 3}
+        assert all(
+            (slot.end_time.hour * 60 + slot.end_time.minute) -
+            (slot.start_time.hour * 60 + slot.start_time.minute) == 30
+            for slot in result["crees"]
+        )
+        assert min(slot.start_time for slot in result["crees"]) == time(12)
+        assert max(slot.end_time for slot in result["crees"]) == time(14)
+
+    def test_residu_incomplet_est_ignore_et_signale(self, campaign):
+        result = services.generate_slots(
+            campaign, weekdays=[1], start=time(12), end=time(13, 25), pas=30,
+            capacity=1, label="Permanence",
+        )
+        assert result["total"] == 2
+        assert result["trous"] == [{"weekday": 1, "minutes": 25, "label": "Permanence"}]
+        assert max(slot.end_time for slot in result["crees"]) == time(13)
+
+    def test_pause_saute_tout_creneau_qui_la_chevauche(self, campaign):
+        result = services.generate_slots(
+            campaign, weekdays=[1], start=time(12), end=time(14), pas=30,
+            capacity=1, label="Permanence", pause=(time(12, 30), time(13, 30)),
+        )
+        assert time(12, 30) not in {slot.start_time for slot in result["crees"]}
+        assert sum(item["reason"] == "pause" for item in result["ignores"]) == 2
+
+    def test_double_generation_ne_cree_pas_de_doublons(self, campaign):
+        kwargs = dict(weekdays=[1, 3], start=time(12), end=time(14), pas=30,
+                      capacity=2, label="Permanence")
+        assert services.generate_slots(campaign, **kwargs)["total"] == 8
+        second = services.generate_slots(campaign, **kwargs)
+        assert second["total"] == 0
+        assert len(second["ignores"]) == 8
+
+    def test_remplacement_exige_confirmation_si_des_reponses_seront_perdues(self, campaign, member):
+        slot = Slot.objects.create(campaign=campaign, weekday=1, start_time=time(12), end_time=time(13))
+        services.save_availability(member, campaign, slot, "yes")
+        kwargs = dict(weekdays=[1], start=time(13), end=time(14), pas=30,
+                      capacity=1, label="Permanence", mode="remplacer")
+        with pytest.raises(ValueError, match="réponse"):
+            services.generate_slots(campaign, **kwargs)
+        result = services.generate_slots(campaign, **kwargs, confirm_loss=True)
+        assert result["total"] == 2
+        assert Availability.objects.filter(campaign=campaign).count() == 0
+        assert Slot.objects.filter(campaign=campaign).count() == 2
+
+    def test_formulaire_refuse_fin_avant_debut_et_capacite_invalide(self):
+        from plannings.forms import SlotForm
+
+        form = SlotForm(data={"weekday": "1", "start_time": "13:00", "end_time": "12:00",
+                              "capacity": "0", "label": "Permanence"})
+        assert not form.is_valid()
+        assert "end_time" in form.errors
+        assert "capacity" in form.errors
+
+    def test_aperçu_signé_puis_confirmation_applique_la_génération(self, admin_client, campaign):
+        from django.urls import reverse
+
+        campaign.published = False
+        campaign.save(update_fields=["published"])
+        url = reverse("plannings:slot_generate", args=[campaign.pk])
+        preview = admin_client.post(url, {
+            "weekdays": ["1", "3"], "start": "12:00", "end": "14:00",
+            "pas": "30", "capacity": "2", "label": "Permanence",
+            "mode": "completer",
+        })
+
+        assert preview.status_code == 200
+        assert preview.context["generation_preview"]["total"] == 8
+        token = preview.context["generation_token"]
+        assert token and b'name="weekdays"' not in preview.content
+        response = admin_client.post(url, {"signed_payload": token, "confirm": "1"})
+
+        assert response.status_code == 302
+        assert Slot.objects.filter(campaign=campaign).count() == 8
+        campaign.refresh_from_db()
+        assert campaign.slot_duration == 30
+
+    def test_remplacement_demande_confirmation_tapee(self, admin_client, campaign, member):
+        from django.urls import reverse
+
+        campaign.published = False
+        campaign.save(update_fields=["published"])
+        old = Slot.objects.create(campaign=campaign, weekday=1, start_time=time(10), end_time=time(11))
+        Availability.objects.create(campaign=campaign, member=member, slot=old, choice="yes")
+        url = reverse("plannings:slot_generate", args=[campaign.pk])
+        preview = admin_client.post(url, {
+            "weekdays": ["1"], "start": "12:00", "end": "13:00",
+            "pas": "30", "capacity": "2", "label": "Permanence",
+            "mode": "remplacer",
+        })
+        assert preview.status_code == 200
+        assert preview.context["lost_answers"] == 1
+        token = preview.context["generation_token"]
+
+        denied = admin_client.post(url, {
+            "signed_payload": token, "confirm": "1", "confirmation": "incorrect",
+        })
+        assert denied.status_code == 200
+        assert Slot.objects.filter(pk=old.pk).exists()
+
+        confirmed = admin_client.post(url, {
+            "signed_payload": token, "confirm": "1", "confirmation": "1 réponse sera perdue",
+        })
+        assert confirmed.status_code == 302
+        assert not Availability.objects.filter(campaign=campaign).exists()
+        assert Slot.objects.filter(campaign=campaign).count() == 2
 
 
 class TestPages:

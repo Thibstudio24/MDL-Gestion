@@ -289,19 +289,7 @@ def remind_invitations() -> int:
         if invitation.reminded_at and (timezone.now() - invitation.reminded_at) < timedelta(hours=12):
             continue
         try:
-            from mail.services import queue_email
-            from notifications.services import notify
-
-            queue_email(
-                to_email=invitation.user.email,
-                recipient_user=invitation.user,
-                subject="Ton invitation expire demain",
-                text_body=render_invitation_email(invitation, reminder=True),
-                kind="invitation",
-                immediat=True,
-            )
-            notify(invitation.user, "invitation", "Ton invitation expire demain",
-                   "Ouvre le lien reçu pour choisir ton mot de passe.", url=invitation.accept_url())
+            send_invitation_email(invitation, reminder=True)
         except Exception:
             continue
         invitation.reminded_at = timezone.now()
@@ -311,34 +299,70 @@ def remind_invitations() -> int:
     return sent
 
 
-def render_invitation_email(invitation, reminder: bool = False) -> str:
+def _invitation_email_context(invitation, reminder: bool = False) -> dict:
     user = invitation.user
-    from core.models import Setting
-
     brand = Setting.brand()
-    nom = brand.get("nom") or "MDL"
+    association = Setting.display_name()
     lycee = brand.get("lycee") or ""
-    jours = max(0, (invitation.expires_at - timezone.now()).days)
+    expires_at = timezone.localtime(invitation.expires_at)
     from core.links import absolute_url
-
-    lien = absolute_url(invitation.accept_url())
-    sujet = "Ton invitation expire demain" if reminder else "Invitation à rejoindre la %s" % nom
-    return (
-        "%(prenom)s,\n\n"
-        "le bureau de la %(nom)s%(lycee)s t'invite à rejoindre l'association en tant que %(fonction)s.\n\n"
-        "Clique sur ce lien pour choisir ton mot de passe (valable %(jours)s jours) :\n%(lien)s\n\n"
-        "Si le lien ne s'ouvre pas, communique ce code à l'administration : %(code)s\n\n"
-        "Ce lien est personnel et à usage unique.\n\n— %(nom)s\n%(sujet)s"
-    ) % {
-        "prenom": user.first_name or "Bonjour",
-        "nom": nom,
-        "lycee": (" du %s" % lycee) if lycee else "",
+    return {
+        "prenom": user.first_name or "",
+        "association": association,
+        "lycee": (" (lycée %s)" % lycee) if lycee else "",
         "fonction": user.display_function or (user.role.name if user.role else "membre"),
-        "jours": jours,
-        "lien": lien,
+        "lien": absolute_url(invitation.accept_url()),
         "code": invitation.code,
-        "sujet": sujet,
+        "expiration": expires_at.strftime("%d/%m/%Y à %H:%M"),
+        "contact": brand.get("contact") or "",
+        "signature": association,
+        "vous": brand.get("courtoisie", "tu") == "vous",
+        "reminder": reminder,
     }
+
+
+def render_invitation_email(invitation, reminder: bool = False) -> str:
+    """Rend le corps texte de l'invitation ; le sujet est construit séparément."""
+    from django.template.loader import render_to_string
+
+    return render_to_string("email/invitation.txt", _invitation_email_context(invitation, reminder)).strip()
+
+
+def send_invitation_email(invitation, *, actor=None, reminder: bool = False):
+    """Envoie l'unique courriel transactionnel et crée une notification sans canal e-mail."""
+    from django.template.loader import render_to_string
+
+    from mail.services import queue_email
+    from notifications.services import notify
+
+    context = _invitation_email_context(invitation, reminder)
+    brand = Setting.brand()
+    nom = Setting.display_name()
+    subject = ("%s invitation expire demain — %s" % ("Votre" if context["vous"] else "Ton", nom) if reminder else
+               "Invitation à rejoindre la %s — réponse avant le %s" %
+               (nom, timezone.localtime(invitation.expires_at).strftime("%d/%m/%Y")))
+    item = queue_email(
+        to_email=invitation.user.email,
+        recipient_user=invitation.user,
+        subject=subject,
+        text_body=render_to_string("email/invitation.txt", context).strip(),
+        html_body=render_to_string("email/invitation.html", context).strip(),
+        reply_to=brand.get("contact") or "",
+        kind="invitation",
+        immediat=True,
+    )
+    try:
+        notify(
+            invitation.user, "invitation",
+            "Ton invitation expire demain" if reminder else "Invitation à rejoindre l'association",
+            "Ouvre le lien reçu pour choisir ton mot de passe.",
+            url=invitation.accept_url(), channels={"inapp", "push"},
+        )
+    except Exception:
+        pass
+    invitation.delivered = True
+    invitation.save(update_fields=["delivered"])
+    return item
 
 
 # --------------------------------------------------------------------------- #
@@ -521,12 +545,7 @@ def apply_remote_action(action: str, target: str, actor=None, code: str = "") ->
             return {"ok": False, "error": "aucune invitation pour ce compte"}
         invitation.renew()
         try:
-            from mail.services import queue_email
-
-            queue_email(to_email=user.email, recipient_user=user,
-                        subject="Invitation à rejoindre l'association",
-                        text_body=render_invitation_email(invitation), kind="invitation",
-                        immediat=True)
+            send_invitation_email(invitation, actor=actor)
         except Exception:
             pass
         log(actor, "member.invitation_resent", "members", user, "Invitation renvoyée à distance", level="warn")

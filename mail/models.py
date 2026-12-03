@@ -76,6 +76,8 @@ class Outbox(models.Model):
                                        on_delete=models.SET_NULL, related_name="+")
     subject = models.CharField(_("objet"), max_length=200)
     text_body = models.TextField(_("corps texte"))
+    html_body = models.TextField(_("corps HTML"), blank=True)
+    reply_to = models.EmailField(_("répondre à"), max_length=254, blank=True)
     kind = models.CharField(_("type"), max_length=20, blank=True)
     urgent = models.BooleanField(_("urgent"), default=False)
     status = models.CharField(_("état"), max_length=8, choices=OUTBOX_STATUSES, default="queued", db_index=True)

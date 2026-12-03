@@ -115,10 +115,10 @@ Planning de la salle → **Créer une campagne** : libellé, description, pério
 semestre ou année entière), date d'ouverture, date de clôture des réponses et durée d'un
 créneau en minutes.
 
-Six créneaux types sont créés automatiquement (permanences du lundi au vendredi de 12 h à 13 h
-et ouverture du foyer le vendredi de 16 h à 18 h, deux gérants par créneau). Vous pouvez en
-ajouter d'autres — jour, horaire, intitulé, nombre de gérants — ou supprimer ceux qui ne
-servent pas.
+Les cinq créneaux types du midi sont proposés par défaut. Sur la campagne, on règle une plage,
+l'app découpe automatiquement les créneaux selon la durée choisie ; les doublons sont ignorés.
+L'aperçu liste les créneaux, pauses et résidus avant confirmation. Il reste possible d'ajouter
+un créneau isolé pour une exception.
 
 Chaque membre répond **Disponible**, **Si besoin** ou **Indisponible** sur chaque créneau, avec
 une note libre s'il le faut (« seulement jusqu'à 12 h 30 »). Une seule réponse par membre et
@@ -243,23 +243,24 @@ voir la page Glossaire
 - [ ] Sondage de ménage lancé et répartition publiée
 - [ ] Première sauvegarde téléchargée hors du serveur
 
-## 28. Piloter plusieurs instances : la centrale
+## 28. La liaison avec la centrale MDL
 
-Une **centrale** est une instance MDL Gestion comme les autres, dont le super-administrateur
-supervise les autres sites (compteurs membres/documents/écritures, version, dernier ping).
+Votre site est une **instance** MDL Gestion reliée à la **centrale MDL** tenue par l'équipe
+informatique (informatique.mdl33@gmail.com). La connexion est **automatique dès
+l'installation** : l'instance s'enrôle auprès de la centrale au premier contact, puis lui
+envoie un heartbeat signé toutes les heures (cron `mdl_cron`) avec sa version et ses
+compteurs — jamais de données personnelles.
 
-**Déployer une autre instance** depuis le dépôt GitHub de votre choix :
-```bash
-scripts/nouvelle_instance.sh VotreCompte/MDL-Gestion ~/mdl-lycee2     --email bureau@lycee2.fr --hub https://votre-centrale.alwaysdata.net
-```
-Le script clone, installe, migre, crée le super-admin et imprime le bloc **install_id +
-secret** à transmettre à la centrale (idem avec `manage.py mdl_hub_infos`).
+Cette liaison permet à l'équipe informatique de vous assister à distance (réinitialisation
+d'un mot de passe administrateur, désactivation d'un 2FA perdu), sur décision tracée.
 
-**Côté centrale** (menu « Centrale », réservé aux administrateurs) : « Raccorder une
-instance », coller install_id + secret. **Côté instance** : Réglages → Mises à jour →
-URL du hub = adresse de la centrale ; le cron `mdl_cron` envoie alors le heartbeat signé
-(toutes les 15 min) et l'instance apparaît « en ligne ». Ne raccordez que des sites de
-confiance : l'identifiant et le secret permettent de vérifier la signature des appels.
+**Filet de sécurité.** Si l'instance reste **14 jours sans contact** avec la centrale
+(site modifié hors procédure, hub coupé…), elle se verrouille : tout le site renvoie vers
+l'écran `/deblocage/` qui affiche le motif et le contact. Écrivez alors à
+**informatique.mdl33@gmail.com** : un **fichier de déblocage signé** vous est envoyé par
+courriel ; importez-le sur cet écran et le site repart, même sans connexion rétablie.
+Seule la clé privée de la centrale peut produire un fichier valable : personne d'autre ne
+peut déverrouiller — ni verrouiller — votre instance.
 
 ## FAQ
 

@@ -22,6 +22,7 @@ _DEFAULTS = {
         "lycee": "",
         "ville": "",
         "contact": "",
+        "courtoisie": "tu",
         "logo": "",
         "couleur_principale": "#33556e",
         "palette_imposee": "",
@@ -196,6 +197,17 @@ class Setting(models.Model):
     @classmethod
     def brand(cls) -> dict:
         return cls.data().get("branding", {})
+
+    @classmethod
+    def display_name(cls) -> str:
+        """Nom public de l'association, avec compatibilité des anciennes clés."""
+        try:
+            stored = (cls.instance().values or {}).get("branding") or {}
+        except Exception:  # pragma: no cover - base pas encore migrée
+            stored = {}
+        brand = cls.brand()
+        return (stored.get("nom") or stored.get("association") or stored.get("sigle") or
+                brand.get("nom") or brand.get("association") or brand.get("sigle") or "MDL").strip()
 
     @classmethod
     def theme(cls) -> dict:

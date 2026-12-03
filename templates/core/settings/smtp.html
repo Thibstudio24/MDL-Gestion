@@ -3,9 +3,11 @@
 {% block settings_content %}
 <div class="card"><div class="card-head"><h3>Serveur d'envoi</h3></div>
 <div class="card-body"><form method="post">{% csrf_token %}<div class="form-grid">{% include "partials/_form.html" %}</div>
+{% if sender_warning %}<div class="alert alert-warning"><span>{% icon 'info' 18 %}</span><div><strong>Tes mails partiront en spam.</strong> L'expéditeur doit être une boîte déclarée chez l'hébergeur. Utilise l'adresse de contact de Réglages → Marque.</div></div>{% endif %}
 <p class="small muted">alwaysdata : serveur <code>smtp.alwaysdata.com</code>, port 465 (SSL) ou 587 (STARTTLS), identifiant = l'adresse complète. Le mot de passe est masqué{% if masked %} (déjà enregistré){% endif %}.</p>
 <p class="small muted">L'enregistrement écrit la section <code>mail</code> de <code>config/instance.json</code> et applique les réglages immédiatement, sans redémarrage.</p>
 <button type="submit" class="btn btn-primary">Enregistrer</button></form></div></div>
+{% if sender_warning %}<form method="post" class="card-body">{% csrf_token %}<button type="submit" name="action" value="use_contact" class="btn btn-ghost">Corriger en un clic avec l'adresse de contact</button></form>{% endif %}
 <div class="card"><div class="card-head"><h3>Test d'envoi</h3></div>
 <div class="card-body"><form method="post" action="{% url 'settings:settings_smtp_test' %}" class="form-row">{% csrf_token %}
 <label class="field"><span class="field-label">Adresse de destination</span><input type="email" name="email" required></label>

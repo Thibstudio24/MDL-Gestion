@@ -56,12 +56,14 @@ class Slot(models.Model):
     capacity = models.PositiveSmallIntegerField(_("nombre de gérants"), default=1)
     label = models.CharField(_("intitulé"), max_length=140, blank=True,
                              help_text=_("Ex. : permanence midi, ouverture du foyer."))
+    boarders_only = models.BooleanField(_("réservé aux internes"), default=False)
     order = models.PositiveIntegerField(_("ordre"), default=100)
 
     class Meta:
         verbose_name = _("Créneau")
         verbose_name_plural = _("Créneaux")
         ordering = ["weekday", "start_time"]
+        unique_together = [("campaign", "weekday", "start_time")]
 
     def __str__(self) -> str:
         return "%s %s–%s" % (self.get_weekday_display().capitalize(),

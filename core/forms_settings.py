@@ -17,6 +17,11 @@ class BrandForm(forms.Form):
     lycee = forms.CharField(label="Lycée", max_length=160, required=False)
     ville = forms.CharField(label="Ville", max_length=80, required=False)
     contact = forms.EmailField(label="Adresse de contact", required=False)
+    courtoisie = forms.ChoiceField(
+        label="Formule d'adresse dans les invitations",
+        choices=[("tu", "Tutoiement (tu)"), ("vous", "Vouvoiement (vous)")],
+        required=False,
+    )
     logo = forms.FileField(
         label="Logo de l'association", required=False,
         help_text="PNG, JPG, WEBP, GIF ou SVG — 1 Mo au plus. Le fichier est "
@@ -49,6 +54,9 @@ class BrandForm(forms.Form):
         if not value.startswith("#") or len(value) not in (4, 7):
             raise forms.ValidationError("Saisissez une couleur au format #RRGGBB.")
         return value
+
+    def clean_courtoisie(self):
+        return self.cleaned_data.get("courtoisie") or "tu"
 
 
 class YearForm(forms.ModelForm):
