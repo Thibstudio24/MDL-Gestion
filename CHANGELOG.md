@@ -43,9 +43,13 @@ Première version livrée d'un bloc.
   Excel, export du grand livre en Excel / CSV / PDF. Les destinataires du bilan ne se
   choisissent pas : ils découlent du droit de consulter la trésorerie.
 * Planning de la salle : une campagne par période (trimestre, semestre ou année), créneaux
-  typés du lundi au dimanche avec capacité, réponses disponible / si besoin / indisponible,
-  contrôle de couverture, relance des non-répondants, clôture, export CSV et PDF A4 paysage
-  (grille + synthèse par membre).
+  typés du lundi au dimanche avec capacité, contrôle de couverture, relance des non-répondants,
+  clôture, export CSV et PDF A4 paysage (grille + synthèse par membre).
+  Les réponses se font par **cases à cocher** dans un tableau jour × heure : case cochée =
+  disponible, case décochée = indisponible, tout est décoché par défaut (l'ancienne réponse
+  « si besoin » devient « indisponible »). La plage du soir (à partir de 18 h, heure réglable)
+  est réservée aux **internes** : elle est grisée pour les externes et le serveur refuse leurs
+  réponses sur ces créneaux.
   Générateur de créneaux par plage et durée avec aperçu signé, pause, créneaux du soir,
   idempotence et remplacement protégé des réponses existantes.
 * Invitations : corps texte et HTML maintenables par gabarits, échéance locale précise,

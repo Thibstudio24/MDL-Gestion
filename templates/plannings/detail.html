@@ -2,7 +2,7 @@
 {% load ui %}
 {% block content %}
 <div class="page-head"><div><h2 class="page-heading">{{ campaign.label }}</h2>
-<p class="page-help">{{ campaign.get_week_display }} · réponses du {{ campaign.start_date|date_fr }} au {{ campaign.end_date|date_fr }} · {{ stats.reponse_pct }} % de réponses · {{ stats.gaps }} créneau(x) sans gérant</p></div>
+<p class="page-help">{{ campaign.get_week_display }} · réponses du {{ campaign.start_date|date_fr }} au {{ campaign.end_date|date_fr }} · {{ stats.answered_members }} / {{ stats.members }} membre(s) ont répondu · {{ stats.gaps }} créneau(x) sans gérant</p></div>
 <div class="page-actions">
   {% if can_edit %}{% if not campaign.published %}<form method="post" action="{% url 'plannings:publish' campaign.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Publier et notifier</button></form>
   {% else %}{% if not campaign.closed %}<form method="post" action="{% url 'plannings:remind' campaign.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'bell' 14 %} Relancer</button></form>
@@ -16,6 +16,42 @@
 {% if not campaign.published %}<div class="alert alert-warning"><span>{% icon 'info' 18 %}</span>
 <div><strong>Brouillon.</strong> Les membres ne voient pas encore cette campagne : publiez-la pour ouvrir les réponses.</div></div>{% endif %}
 {% if campaign.closed %}<div class="alert alert-info"><span>{% icon 'lock' 18 %}</span><div><strong>Campagne clôturée.</strong> Les réponses ne sont plus modifiables.</div></div>{% endif %}
+{% if grid.rows %}
+<div class="card">
+  <div class="card-head"><h3>Mes disponibilités</h3><span class="grow"></span>
+    <span class="small muted">{% if grid.answered %}{{ grid.available }} créneau(x) disponible(s) sur {{ grid.answerable }}{% else %}Aucune réponse enregistrée{% endif %}</span></div>
+  <div class="card-body">
+    <p class="small muted">Cochez les créneaux où vous êtes <strong>disponible</strong> : une case décochée veut dire
+      <strong>indisponible</strong>. Tout est décoché par défaut.</p>
+    <form method="post" action="{% url 'plannings:save_grid' campaign.pk %}">{% csrf_token %}
+    <div class="table-wrap"><table class="data avail-grid">
+      <thead><tr><th scope="col">Horaire</th>{% for day in grid.days %}<th scope="col">{{ day.label|capfirst }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in grid.rows %}
+        <tr{% if row.evening %} class="is-evening"{% endif %}>
+          <th scope="row">{{ row.start|time:"H:i" }} – {{ row.end|time:"H:i" }}{% if row.evening %} <span class="badge badge-muted">soir</span>{% endif %}</th>
+          {% for cell in row.cells %}
+          <td{% if not cell.slot %} class="is-empty"{% elif cell.locked %} class="is-locked"{% endif %}>
+            {% if cell.slot %}<label class="avail-check"><input type="checkbox" name="creneaux" value="{{ cell.slot.pk }}" id="creneau-{{ cell.slot.pk }}"
+              aria-label="{{ cell.day|capfirst }} {{ row.start|time:'H:i' }}–{{ row.end|time:'H:i' }}"
+              {% if cell.checked %}checked{% endif %}{% if cell.locked %} title="Réservé aux internes"{% endif %}{% if cell.locked or not can_answer %} disabled{% endif %}></label>
+            {% else %}—{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% if grid.has_evening %}<p class="small muted">{% icon 'lock' 14 %} La plage du soir (à partir de {{ evening_start|time:"H:i" }}) est réservée aux internes{% if grid.has_locked %} : elle est grisée pour vous{% else %} : vous y avez accès{% endif %}.</p>{% endif %}
+    <div class="form-row">
+      <label class="field grow"><span class="field-label">Note (facultatif)</span>
+        <input type="text" name="note" maxlength="240" value="{{ grid.note }}" placeholder="Ex. : je finis à 12 h 30"{% if not can_answer %} readonly{% endif %}></label>
+      {% if can_answer %}<button type="submit" class="btn btn-primary">Enregistrer mes disponibilités</button>{% endif %}
+    </div>
+    {% if not campaign.is_open %}<p class="small muted">La campagne n'est pas ouverte aux réponses : la grille est en lecture seule.</p>
+    {% elif not can_answer %}<p class="small muted">Votre rôle ne permet que de consulter le planning : la grille est en lecture seule.</p>{% endif %}
+    </form>
+  </div>
+</div>
+{% endif %}
 {% if can_edit %}
 <div class="card">
   <div class="card-head"><h3>Générer les créneaux</h3></div>
@@ -53,26 +89,20 @@
   </div>
 </div>
 {% endif %}
-{% for row in days %}
-<div class="card"><div class="card-head"><h3>{{ row.label|capfirst }}</h3><span class="grow"></span>
-<span class="small muted">{{ row.slot.start_time|time:"H:i" }} – {{ row.slot.end_time|time:"H:i" }} · {{ row.slot.label }}</span>
-{% if row.covered %}{% status_badge "active" "couvert" %}{% else %}{% status_badge "closed" "sans gérant" %}{% endif %}</div>
-<div class="card-body">
-  <p><strong>Disponibles :</strong> {% for item in row.yes %}{{ item.member.get_full_name }}{% if not forloop.last %}, {% endif %}{% empty %}personne{% endfor %}</p>
-  <p class="small muted"><strong>Si besoin :</strong> {% for item in row.maybe %}{{ item.member.get_full_name }}{% if not forloop.last %}, {% endif %}{% empty %}personne{% endfor %}</p>
-  {% if campaign.is_open %}{% with current=mine|get_item:row.slot.pk %}
-  <form method="post" action="{% url 'plannings:save_availability' %}" class="form-row">{% csrf_token %}
-    <input type="hidden" name="slot" value="{{ row.slot.pk }}">
-    <label class="field"><span class="field-label">Ma réponse</span>
-      <select name="choice">{% for value, label in choice_options %}<option value="{{ value }}"{% if current.choice == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-    <label class="field"><span class="field-label">Note</span><input type="text" name="note" maxlength="240"
-      value="{{ current.note|default:'' }}" placeholder="Ex. : seulement jusqu'à 12 h 30"></label>
-    <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
-  </form>{% endwith %}{% endif %}
-  {% if editable_slots %}<form method="post" action="{% url 'plannings:slot_delete' row.slot.pk %}" style="display:inline">{% csrf_token %}
-  <button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer ce créneau ?">Supprimer le créneau</button></form>{% endif %}
-</div></div>
-{% empty %}{% include "partials/_empty.html" with text="Aucun créneau dans cette campagne." %}{% endfor %}
+<div class="card"><div class="card-head"><h3>Couverture des créneaux</h3></div>
+<div class="card-body tight"><div class="table-wrap"><table class="data">
+<thead><tr><th>Jour</th><th>Créneau</th><th>Intitulé</th><th>Disponibles</th><th class="num">Indisponibles</th><th>État</th>{% if editable_slots %}<th></th>{% endif %}</tr></thead>
+<tbody>{% for row in days %}<tr>
+<td>{{ row.label|capfirst }}</td>
+<td class="nowrap">{{ row.slot.start_time|time:"H:i" }} – {{ row.slot.end_time|time:"H:i" }}{% if row.restricted %} <span class="badge badge-muted">soir · internes</span>{% endif %}</td>
+<td>{{ row.slot.label|default:"—" }}</td>
+<td>{% for item in row.available %}{{ item.member.get_full_name }}{% if item.note %} <span class="small muted">({{ item.note }})</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">personne</span>{% endfor %}</td>
+<td class="num">{{ row.unavailable|length }}</td>
+<td>{% if row.covered %}{% status_badge "active" "couvert" %}{% else %}{% status_badge "closed" "sans gérant" %}{% endif %}</td>
+{% if editable_slots %}<td class="right"><form method="post" action="{% url 'plannings:slot_delete' row.slot.pk %}">{% csrf_token %}
+<button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer ce créneau ?">Supprimer</button></form></td>{% endif %}
+</tr>{% empty %}<tr><td colspan="{% if editable_slots %}7{% else %}6{% endif %}">{% include "partials/_empty.html" with text="Aucun créneau dans cette campagne." %}</td></tr>{% endfor %}</tbody>
+</table></div></div></div>
 {% if editable_slots %}
 <div class="card"><div class="card-head"><h3>Ajouter un créneau isolé</h3></div><div class="card-body">
 <form method="post" action="{% url 'plannings:slot_add' campaign.pk %}" class="form-row">{% csrf_token %}
@@ -85,6 +115,8 @@
   <label class="field"><span class="field-label">Gérants nécessaires</span><input type="number" name="capacity" value="2" min="1" max="6"></label>
   <label class="field"><span class="field-label">Intitulé</span><input type="text" name="label" maxlength="140" placeholder="Permanence du midi"></label>
   <button type="submit" class="btn btn-primary">Ajouter</button>
-</form></div></div>
+</form>
+<p class="small muted">{% icon 'lock' 14 %} Un créneau qui commence à partir de {{ evening_start|time:"H:i" }} est réservé aux internes.</p>
+</div></div>
 {% endif %}
 {% endblock %}

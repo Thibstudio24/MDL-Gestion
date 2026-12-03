@@ -223,7 +223,8 @@ def tile_room(user) -> dict:
         "alert": stats["gaps"] > 0,
         "level": "danger" if stats["gaps"] else "success",
         "chart": {"type": "bar", "labels": ["Répondu", "En attente"],
-                  "series": [{"label": "Membres", "data": [stats["answered"], stats["missing"]]}]},
+                  "series": [{"label": "Membres",
+                              "data": [stats["answered_members"], stats["pending_members"]]}]},
     }
 
 
