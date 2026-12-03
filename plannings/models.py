@@ -6,6 +6,8 @@ from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from core.formatting import format_temporal
+
 WEEKS = [("Q1", _("Premier trimestre")), ("Q2", _("Deuxième trimestre")), ("Q3", _("Troisième trimestre")),
          ("S1", _("Premier semestre")), ("S2", _("Second semestre")), ("AN", _("Année entière"))]
 CHOICES = [("yes", _("Disponible")), ("maybe", _("Si besoin")), ("no", _("Indisponible"))]
@@ -63,7 +65,8 @@ class Slot(models.Model):
 
     def __str__(self) -> str:
         return "%s %s–%s" % (self.get_weekday_display().capitalize(),
-                             self.start_time.strftime("%H:%M"), self.end_time.strftime("%H:%M"))
+                             format_temporal(self.start_time, "%H:%M"),
+                             format_temporal(self.end_time, "%H:%M"))
 
 
 class Availability(models.Model):

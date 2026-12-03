@@ -43,9 +43,9 @@
     <option value="1">lundi</option><option value="2">mardi</option><option value="3">mercredi</option>
     <option value="4">jeudi</option><option value="5">vendredi</option><option value="6">samedi</option>
     <option value="0">dimanche</option></select></label>
-  <label class="field"><span class="field-label">Début</span><input type="time" name="start_time" value="12:00" required></label>
-  <label class="field"><span class="field-label">Fin</span><input type="time" name="end_time" value="13:00" required></label>
-  <label class="field"><span class="field-label">Gérants nécessaires</span><input type="number" name="capacity" value="2" min="1" max="10"></label>
+  <label class="field"><span class="field-label">Début</span><input type="time" name="start_time" value="12:00" step="300" required></label>
+  <label class="field"><span class="field-label">Fin</span><input type="time" name="end_time" value="13:00" step="300" required></label>
+  <label class="field"><span class="field-label">Gérants nécessaires</span><input type="number" name="capacity" value="2" min="1" max="6"></label>
   <label class="field"><span class="field-label">Intitulé</span><input type="text" name="label" maxlength="140" placeholder="Permanence du midi"></label>
   <button type="submit" class="btn btn-primary">Ajouter</button>
 </form></div></div>

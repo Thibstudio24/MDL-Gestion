@@ -8,6 +8,41 @@ from plannings import services
 from plannings.models import Availability, Slot
 
 
+class TestAjoutCreneau:
+    def test_creation_accepte_une_heure_et_str_fonctionne(self, admin_client, campaign):
+        response = admin_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
+            "weekday": "1", "start_time": "12:00", "end_time": "13:00",
+            "capacity": "2", "label": "Permanence",
+        })
+
+        assert response.status_code == 302
+        slot = Slot.objects.get(campaign=campaign)
+        assert str(slot) == "Lundi 12:00–13:00"
+
+    def test_fin_inferieure_ou_egale_au_debut_est_refusee_avec_message(self, admin_client, campaign):
+        response = admin_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
+            "weekday": "1", "start_time": "12:00", "end_time": "12:00",
+            "capacity": "2", "label": "Permanence",
+        }, follow=True)
+
+        assert response.status_code == 200
+        assert Slot.objects.filter(campaign=campaign).count() == 0
+        assert any("postérieure" in str(message) for message in response.context["messages"])
+
+    def test_campagne_cloturee_refuse_l_ajout(self, admin_client, campaign):
+        campaign.closed = True
+        campaign.save(update_fields=["closed"])
+
+        response = admin_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
+            "weekday": "1", "start_time": "12:00", "end_time": "13:00",
+            "capacity": "2", "label": "Permanence",
+        }, follow=True)
+
+        assert response.status_code == 200
+        assert Slot.objects.filter(campaign=campaign).count() == 0
+        assert any("clôturée" in str(message) for message in response.context["messages"])
+
+
 @pytest.fixture
 def slots(campaign):
     from plannings.views import _default_slots

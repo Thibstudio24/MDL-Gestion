@@ -1,6 +1,7 @@
 """Trésorerie : grand livre unique, comptes, coffre, clôtures, imports, bilans."""
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from django.conf import settings
@@ -8,6 +9,8 @@ from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+from core.formatting import format_temporal
 
 KIND_CHOICES = [("D", _("Dépense")), ("R", _("Recette")), ("T", _("Transfert interne")),
                 ("A", _("Ajustement d'écart"))]
@@ -114,7 +117,8 @@ class MonthLock(models.Model):
         ordering = ["-year_number", "-month"]
 
     def __str__(self) -> str:
-        return "%s — %02d/%d" % (self.year.label, self.month, self.year_number)
+        month = format_temporal(date(self.year_number, self.month, 1), "%m/%Y")
+        return "%s — %s" % (self.year.label, month)
 
 
 class Entry(models.Model):
@@ -162,7 +166,7 @@ class Entry(models.Model):
         indexes = [models.Index(fields=["year", "day", "kind"])]
 
     def __str__(self) -> str:
-        return "%s — %s — %s" % (self.day.strftime("%d/%m/%Y"), self.title, self.amount)
+        return "%s — %s — %s" % (format_temporal(self.day, "%d/%m/%Y"), self.title, self.amount)
 
     @property
     def signed(self) -> Decimal:
@@ -193,7 +197,7 @@ class CashCount(models.Model):
         ordering = ["-day"]
 
     def __str__(self) -> str:
-        return "Comptage du %s" % self.day.strftime("%d/%m/%Y")
+        return "Comptage du %s" % format_temporal(self.day, "%d/%m/%Y")
 
     @property
     def delta(self) -> Decimal:

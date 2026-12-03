@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import csv
+from datetime import time
 
 from django import forms
 from django.contrib import messages
+from django.db.models import Max
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -146,12 +148,21 @@ def remind(request, pk):
 @require_POST
 def slot_add(request, pk):
     campaign = get_object_or_404(Campaign, pk=pk)
-    slot = Slot.objects.create(campaign=campaign, weekday=int(request.POST.get("weekday", 1)),
-                               start_time=request.POST.get("start_time", "12:00"),
-                               end_time=request.POST.get("end_time", "13:00"),
-                               capacity=int(request.POST.get("capacity", 1) or 1),
-                               label=request.POST.get("label", "")[:140])
-    audit.log(request.user, "planning.campaign_updated", MODULE, campaign, "Créneau ajouté : %s" % slot)
+    if campaign.closed:
+        messages.error(request, _("Cette campagne est clôturée : impossible d'ajouter un créneau."))
+        return redirect("plannings:campaign_detail", pk=pk)
+
+    form = SlotForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Créneau non ajouté : %(errors)s") % {"errors": form.errors.as_text()})
+        return redirect("plannings:campaign_detail", pk=pk)
+
+    slot = form.save(commit=False)
+    slot.campaign = campaign
+    slot.order = (campaign.slots.aggregate(max_order=Max("order"))["max_order"] or 0) + 10
+    slot.save()
+    audit.log(request.user, "planning.slot_added", MODULE, slot, "Créneau ajouté : %s" % slot,
+              request=request)
     messages.success(request, _("Créneau ajouté."))
     return redirect("plannings:campaign_detail", pk=pk)
 
@@ -193,12 +204,35 @@ def export(request, pk):
 
 def _default_slots(campaign) -> None:
     """Créneaux types d'une MDL : permanences du midi et ouverture du foyer."""
-    defaults = [(1, "12:00", "13:00", "Permanence du lundi"), (2, "12:00", "13:00", "Permanence du mardi"),
-                (3, "12:00", "13:00", "Permanence du mercredi"), (4, "12:00", "13:00", "Permanence du jeudi"),
-                (5, "12:00", "13:00", "Permanence du vendredi"), (5, "16:00", "18:00", "Ouverture du foyer")]
+    defaults = [(1, time(12), time(13), "Permanence du lundi"),
+                (2, time(12), time(13), "Permanence du mardi"),
+                (3, time(12), time(13), "Permanence du mercredi"),
+                (4, time(12), time(13), "Permanence du jeudi"),
+                (5, time(12), time(13), "Permanence du vendredi"),
+                (5, time(16), time(18), "Ouverture du foyer")]
     for index, (weekday, start, end, label) in enumerate(defaults):
         Slot.objects.create(campaign=campaign, weekday=weekday, start_time=start, end_time=end,
                             label=label, capacity=2, order=(index + 1) * 10)
+
+
+class SlotForm(forms.ModelForm):
+    capacity = forms.IntegerField(min_value=1, max_value=6, label=_("nombre de gérants"))
+
+    class Meta:
+        model = Slot
+        fields = ["weekday", "start_time", "end_time", "capacity", "label"]
+        widgets = {
+            "start_time": forms.TimeInput(format="%H:%M", attrs={"type": "time", "step": 300}),
+            "end_time": forms.TimeInput(format="%H:%M", attrs={"type": "time", "step": 300}),
+        }
+
+    def clean(self):
+        data = super().clean()
+        start_time = data.get("start_time")
+        end_time = data.get("end_time")
+        if start_time and end_time and end_time <= start_time:
+            self.add_error("end_time", _("L'heure de fin doit être postérieure à l'heure de début."))
+        return data
 
 
 class CampaignForm(forms.ModelForm):
