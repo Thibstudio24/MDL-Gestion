@@ -15,6 +15,12 @@ Première version livrée d'un bloc.
   depuis l'ordinateur ou le téléphone (1 Mo, rangé dans `media/branding/`).
 * PWA : `manifest.webmanifest` dynamique, service worker (coquille + repli hors ligne),
   page `/hors-ligne/`, icônes générées sans Pillow.
+* Icônes SVG inline (aucune police d'icônes) : chaque libellé a maintenant son dessin —
+  « Mes réglages » (engrenage), « Mes disponibilités » (calendrier coché), « Réduire la
+  sidebar » (panneau replié), « Catégories » (dossier hiérarchique), « Relancer »
+  (mégaphone), « Garder hors ligne » (nuage fléché), « File SMTP » (pile), « Trésorerie »
+  (portefeuille), « Sauvegarde » (boîte d'archives) ; le balai du ménage a ses traits de
+  paille. Les anciennes icônes restent définies (un rôle peut encore les référencer).
 
 ### Comptes, droits, sécurité
 * E-mail comme identifiant, invitation à usage unique (lien + code court 6 caractères),
@@ -25,11 +31,18 @@ Première version livrée d'un bloc.
 * Droits par module × niveau + 10 droits fins, cache 300 s invalidé à chaque changement de rôle.
   Le rôle Administrateur ne peut être attribué (invitation ou changement de rôle) que par un
   administrateur ; les autres rôles ne voient même pas l'option.
+* Plannings de la salle et de ménage : le niveau **Consulter** permet de **répondre** (grille
+  de disponibilités, réponse et préférences de ménage) mais pas de **créer une campagne** ni
+  d'**exporter** le planning (CSV / PDF) — ces actions restent au niveau **Modifier**, refusées
+  côté serveur (403) et masquées dans l'interface.
 * RGPD : anonymisation, export JSON des données d'un compte, textes légaux versionnés, et
   suppression définitive d'un compte sans laisser de traces (admin, confirmation tapée).
 * Cloche de notifications : widget déroulant des non-lues (un clic = marqué lu + ouverture de
   la page concernée, « Tout marquer lu »), compteur propre aux notifications ; le chiffre à
   côté de « Messages » compte les courriels non lus (la source était inversée auparavant).
+  Le panneau a désormais un fond opaque (`--surface`) et des couleurs de survol et de date
+  issues du thème : il était transparent et son texte se confondait avec la page, en clair
+  comme en sombre.
 * Réglages → Sauvegarde : « Zone dangereuse » — réinitialisation complète du site à l'état
   neuf (admin ré-authentifié, confirmation tapée), retour à l'assistant d'installation.
 

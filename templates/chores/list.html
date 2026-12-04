@@ -3,8 +3,8 @@
 {% block content %}
 <div class="page-head"><div><h2 class="page-heading">Planning de ménage</h2>
 <p class="page-help">Chaque membre reçoit une tâche par semaine, dépose une photo une fois faite, puis le bureau valide. Une tâche refusée repasse à faire avec un motif.</p></div>
-<div class="page-actions">{% if can_edit %}<a class="btn btn-ghost btn-sm" href="{% url 'chores:admin_tracking' %}">{% icon 'check' 14 %} Suivi</a>
-<a class="btn btn-ghost btn-sm" href="{% url 'chores:campaigns' %}">{% icon 'list' 14 %} Campagnes</a>{% endif %}</div></div>
+<div class="page-actions">{% if can_edit %}<a class="btn btn-ghost btn-sm" href="{% url 'chores:admin_tracking' %}">{% icon 'chart' 14 %} Suivi</a>
+<a class="btn btn-ghost btn-sm" href="{% url 'chores:campaigns' %}">{% icon 'calendar' 14 %} Campagnes</a>{% endif %}</div></div>
 {% if campaign %}
 {% if campaign.is_open and not response %}
 <div class="card"><div class="card-head"><h3>{{ campaign.label }} — votre réponse</h3></div><div class="card-body">

@@ -192,6 +192,9 @@ propres acceptations. Relisez et adaptez chaque texte : ils engagent l'associati
 Rôles & droits → **Créer un rôle**. Pour chaque module : *Aucun* (module absent du menu),
 *Consulter*, *Modifier*. Les droits fins (supprimer un document, clôturer un mois…) se cochent
 à part ; « Modifier » accorde automatiquement importer/exporter.
+Sur les plannings de la salle et de ménage, *Consulter* permet de répondre (disponibilités,
+réponse et préférences de ménage) mais pas de créer une campagne ni d'exporter le planning :
+il faut *Modifier*.
 
 Un rôle ne peut jamais recevoir un niveau supérieur au vôtre, et « Rôles & droits » n'est
 modifiable que par un Administrateur.
@@ -253,6 +256,9 @@ ouverte. Une note libre peut accompagner la grille (« je finis à 12 h 30 »).
 La **plage du soir** (à partir de 18 h, heure réglable dans les réglages de la salle) est réservée
 aux **internes** : elle apparaît grisée pour les externes, qui ne peuvent pas la cocher. Un créneau
 ajouté à la main à cette heure-là est réservé de la même façon.
+
+Un membre dont le rôle est *Consulter* sur le planning peut répondre, mais il ne peut ni créer une
+campagne ni exporter le planning (CSV / PDF) : ces actions demandent le niveau *Modifier*.
 """),
     ("19", "Compléter et publier le planning PDF", """
 Planning → *Couverture* : taux de réponse nominatif, relances individuelles ou groupées, puis

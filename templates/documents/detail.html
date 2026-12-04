@@ -7,7 +7,7 @@
   <div class="page-actions">
     <a class="btn btn-ghost btn-sm" href="/documents/{{ document.pk }}/apercu/">{% icon 'eye' 14 %} Aperçu</a>
     <a class="btn btn-ghost btn-sm" href="/documents/{{ document.pk }}/telecharger/">{% icon 'download' 14 %} Télécharger</a>
-    {% if document.offline_cacheable %}<button type="button" class="btn btn-ghost btn-sm" data-keep-offline="/documents/{{ document.pk }}/telecharger/">{% icon 'wifi-off' 14 %} Garder hors ligne</button>{% endif %}
+    {% if document.offline_cacheable %}<button type="button" class="btn btn-ghost btn-sm" data-keep-offline="/documents/{{ document.pk }}/telecharger/">{% icon 'cloud-down' 14 %} Garder hors ligne</button>{% endif %}
     <button type="button" class="btn btn-ghost btn-sm" data-print>{% icon 'print' 14 %} Imprimer</button>
   </div>
 </div>

@@ -11,7 +11,7 @@ NAV_GROUPS = [
     ("vie", [
         ("dashboard", "dashboard", "Tableau de bord", "home"),
         ("documents", "documents:documents_list", "Documents", "folder"),
-        ("finance", "finance:finance_list", "Trésorerie", "coins"),
+        ("finance", "finance:finance_list", "Trésorerie", "wallet"),
         ("planning_salle", "plannings:planning_list", "Planning de la salle", "calendar"),
         ("planning_menage", "chores:chores_list", "Planning de ménage", "broom"),
         ("mail", "mail:mail_inbox", "Messages", "mail"),
@@ -21,7 +21,7 @@ NAV_GROUPS = [
         ("roles", "roles:roles_list", "Rôles & droits", "shield"),
         ("settings_global", "settings:settings_brand", "Réglages de l'asso", "sliders"),
         ("audit", "audit:audit_list", "Journal d'audit", "list"),
-        ("backup", "settings:settings_backup", "Sauvegarde", "save"),
+        ("backup", "settings:settings_backup", "Sauvegarde", "archive"),
     ]),
 ]
 

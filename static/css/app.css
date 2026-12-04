@@ -96,7 +96,7 @@ body.sidebar-collapsed .sidebar-head { justify-content: center; }
 .brand-logo { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 .brand-text strong { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.brand-text small { color: var(--muted, #667); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-text small { color: color-mix(in srgb, var(--text) 62%, transparent); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .nav-group { padding: 8px 8px; display: flex; flex-direction: column; gap: 2px; }
 .nav-sep { display: block; height: 1px; background: var(--border); margin: 4px 6px 6px; }
@@ -513,8 +513,10 @@ tr.is-unread td { background: color-mix(in srgb, var(--primary) 7%, transparent)
 
 /* ---------------------------------------------------------------- cloche : panneau déroulant */
 .bell-wrap { position: relative; display: inline-block; }
+/* Le panneau se superpose au contenu : fond opaque obligatoire (--surface), sinon le
+   texte passe au-dessus de la page et devient illisible. */
 .bell-panel { position: absolute; right: 0; top: calc(100% + 6px); width: min(340px, 90vw);
-  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 8px 24px rgb(0 0 0 / .18); z-index: 60; overflow: hidden; }
 .bell-head { display: flex; align-items: center; justify-content: space-between;
   gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
@@ -522,9 +524,9 @@ tr.is-unread td { background: color-mix(in srgb, var(--primary) 7%, transparent)
 .bell-list li + li { border-top: 1px solid var(--border); }
 .bell-list a { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px;
   color: var(--text); text-decoration: none; }
-.bell-list a:hover { background: var(--hover); }
+.bell-list a:hover, .bell-list a:focus-visible { background: color-mix(in srgb, var(--primary) 10%, transparent); }
 .bell-title { font-weight: 600; }
-.bell-date { font-size: .8rem; color: var(--muted); }
-.bell-empty { padding: 12px; color: var(--muted); }
+.bell-date { font-size: .8rem; color: color-mix(in srgb, var(--text) 62%, transparent); }
+.bell-empty { padding: 12px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 .bell-foot { padding: 8px 12px; border-top: 1px solid var(--border); }
 .bell-foot a { color: var(--accent); text-decoration: none; font-size: .9rem; }

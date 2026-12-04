@@ -5,12 +5,12 @@
 <p class="page-help">{{ campaign.get_week_display }} · réponses du {{ campaign.start_date|date_fr }} au {{ campaign.end_date|date_fr }} · {{ stats.answered_members }} / {{ stats.members }} membre(s) ont répondu · {{ stats.gaps }} créneau(x) sans gérant</p></div>
 <div class="page-actions">
   {% if can_edit %}{% if not campaign.published %}<form method="post" action="{% url 'plannings:publish' campaign.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Publier et notifier</button></form>
-  {% else %}{% if not campaign.closed %}<form method="post" action="{% url 'plannings:remind' campaign.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'bell' 14 %} Relancer</button></form>
+  {% else %}{% if not campaign.closed %}<form method="post" action="{% url 'plannings:remind' campaign.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'megaphone' 14 %} Relancer</button></form>
   <form method="post" action="{% url 'plannings:close' campaign.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-ghost btn-sm" data-confirm-click="Clôturer la campagne ?">Clôturer</button></form>{% endif %}{% endif %}{% endif %}
-  <a class="btn btn-ghost btn-sm" href="{% url 'plannings:coverage' campaign.pk %}">{% icon 'chart' 14 %} Couverture</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'plannings:export' campaign.pk %}">{% icon 'download' 14 %} CSV</a>
+  <a class="btn btn-ghost btn-sm" href="{% url 'plannings:coverage' campaign.pk %}">{% icon 'users' 14 %} Couverture</a>
+  {% if can_edit %}<a class="btn btn-ghost btn-sm" href="{% url 'plannings:export' campaign.pk %}">{% icon 'download' 14 %} CSV</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'plannings:export' campaign.pk %}?format=pdf">{% icon 'download' 14 %} PDF</a>
-  {% if can_edit %}<form method="post" action="{% url 'plannings:campaign_delete' campaign.pk %}" style="display:inline">{% csrf_token %}
+  <form method="post" action="{% url 'plannings:campaign_delete' campaign.pk %}" style="display:inline">{% csrf_token %}
   <button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer cette campagne et tous ses créneaux ?">{% icon 'trash' 14 %} Supprimer</button></form>{% endif %}
 </div></div>
 {% if not campaign.published %}<div class="alert alert-warning"><span>{% icon 'info' 18 %}</span>
@@ -46,8 +46,7 @@
         <input type="text" name="note" maxlength="240" value="{{ grid.note }}" placeholder="Ex. : je finis à 12 h 30"{% if not can_answer %} readonly{% endif %}></label>
       {% if can_answer %}<button type="submit" class="btn btn-primary">Enregistrer mes disponibilités</button>{% endif %}
     </div>
-    {% if not campaign.is_open %}<p class="small muted">La campagne n'est pas ouverte aux réponses : la grille est en lecture seule.</p>
-    {% elif not can_answer %}<p class="small muted">Votre rôle ne permet que de consulter le planning : la grille est en lecture seule.</p>{% endif %}
+    {% if not campaign.is_open %}<p class="small muted">La campagne n'est pas ouverte aux réponses : la grille est en lecture seule.</p>{% endif %}
     </form>
   </div>
 </div>

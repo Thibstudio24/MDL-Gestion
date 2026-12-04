@@ -5,7 +5,7 @@
   <div><h2 class="page-heading">{% if category %}{{ category.name }}{% elif folder %}{{ folder.name }}{% else %}Documents{% endif %}</h2>
   <p class="page-help">Verrouiller une catégorie après diffusion empêche tout dépôt et toute suppression, y compris pour les administrateurs (sauf droit de gestion des catégories). Formats acceptés : {{ accepted|join:", " }}.</p></div>
   <div class="page-actions">
-    {% if can_manage_categories %}<a class="btn btn-ghost btn-sm" href="/documents/categories/">{% icon 'sliders' 14 %} Catégories</a>{% endif %}
+    {% if can_manage_categories %}<a class="btn btn-ghost btn-sm" href="/documents/categories/">{% icon 'folder-tree' 14 %} Catégories</a>{% endif %}
     <a class="btn btn-ghost btn-sm" href="/documents/corbeille/">{% icon 'trash' 14 %} Corbeille</a>
   </div>
 </div>
