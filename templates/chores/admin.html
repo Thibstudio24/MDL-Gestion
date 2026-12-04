@@ -5,7 +5,7 @@
 <p class="page-help">{% if progress %}{{ progress.total }} tâche(s) — {{ progress.done }} validée(s), {{ progress.proof_pending }} à valider, {{ progress.late }} en retard, {{ progress.missing }} membre(s) sans réponse.{% else %}Aucune campagne.{% endif %}</p></div>
 <div class="page-actions"><form method="get" class="field field-inline"><span class="field-label">Campagne</span>
 <select name="campagne" onchange="this.form.submit()">{% for item in campaigns %}<option value="{{ item.pk }}"{% if campaign.pk == item.pk %} selected{% endif %}>{{ item.label }}</option>{% endfor %}</select></form>
-{% if campaign %}<form method="post" action="{% url 'chores:remind' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'bell' 14 %} Relancer</button></form>{% endif %}</div></div>
+{% if campaign %}<form method="post" action="{% url 'chores:remind' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'megaphone' 14 %} Relancer</button></form>{% endif %}</div></div>
 <div class="card"><div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Membre</th><th>Jour</th><th>Tâche</th><th>État</th><th>Photo</th><th>Note</th><th></th></tr></thead>
 <tbody>{% for item in assignments %}<tr>

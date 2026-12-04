@@ -4,7 +4,7 @@
 <div class="page-head"><div><h2 class="page-heading">Diffusions</h2>
 <p class="page-help">{{ stats.envoyees }} envoyée(s), {{ stats.programmées }} programmée(s), {{ stats.file }} courriel(s) en file, {{ stats.echecs }} échec(s).</p></div>
 <div class="page-actions"><a class="btn btn-primary btn-sm" href="{% url 'mail:create' %}">{% icon 'send' 14 %} Nouvelle diffusion</a>
-<a class="btn btn-ghost btn-sm" href="{% url 'mail:outbox' %}">{% icon 'list' 14 %} File SMTP</a></div></div>
+<a class="btn btn-ghost btn-sm" href="{% url 'mail:outbox' %}">{% icon 'queue' 14 %} File SMTP</a></div></div>
 <div class="card"><div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Objet</th><th>Type</th><th>Destinataires</th><th>État</th><th>Envoyé le</th><th></th></tr></thead>
 <tbody>{% for item in broadcasts %}<tr>

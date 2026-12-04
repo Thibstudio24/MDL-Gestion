@@ -53,7 +53,8 @@ def _detail_context(request, campaign, **extra) -> dict:
         "grid": services.answer_grid(campaign, request.user),
         "evening_start": evening_start(),
         "can_edit": can_edit,
-        "can_answer": campaign.is_open and can_edit,
+        # « Consulter » suffit pour répondre : la grille est le seul écrit ouvert à ce niveau.
+        "can_answer": campaign.is_open and permissions.can_view(request.user, MODULE),
         "generator_form": SlotGeneratorForm(campaign=campaign),
         "editable_slots": can_edit and not campaign.published and not campaign.closed,
         "can_empty_slots": (
@@ -96,6 +97,7 @@ def coverage(request, pk):
                   key=lambda row: (row["covered"], day_order.get(row["slot"].weekday, 7), row["slot"].start_time))
     return render(request, "plannings/coverage.html", {
         "page_title": _("Couverture"), "campaign": campaign, "stats": stats, "rows": rows,
+        "can_edit": permissions.can_edit(request.user, MODULE),
     })
 
 
@@ -111,7 +113,7 @@ def my_availabilities(request):
     return render(request, "plannings/mine.html", {"page_title": _("Mes disponibilités"), "items": items})
 
 
-@module_required(MODULE, edit=True)
+@module_required(MODULE)  # « Consulter » suffit pour répondre ; créer, publier, exporter restent à « Modifier ».
 @require_POST
 def save_grid(request, pk):
     """Enregistre la grille de réponses : case cochée = disponible, décochée = indisponible."""
@@ -356,9 +358,12 @@ def slots_clear(request, pk):
     return redirect("plannings:campaign_detail", pk=pk)
 
 
-@module_required(MODULE)
+@module_required(MODULE, edit=True)
 def export(request, pk):
-    """Export de la grille : CSV pour tableur, PDF A4 paysage pour affichage papier."""
+    """Export de la grille : CSV pour tableur, PDF A4 paysage pour affichage papier.
+
+    Réservé au niveau « Modifier » : un profil « Consulter » répond mais n'exporte pas.
+    """
     campaign = get_object_or_404(Campaign, pk=pk)
     if request.GET.get("format") == "pdf":
         from plannings import pdf

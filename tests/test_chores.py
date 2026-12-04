@@ -188,3 +188,57 @@ class TestPreferencesEtChoixDesTaches:
                                       "refused": [str(tasks[0].pk)]})
         pref = ChorePreference.objects.get(campaign=chore_campaign, member=member)
         assert reponse.status_code == 302 and pref.days_list == [1, 3] and pref.refused_ids == [tasks[0].pk]
+
+
+class TestDroitsConsulter:
+    """Niveau « Consulter » : répondre oui, créer une campagne non."""
+
+    @pytest.fixture
+    def viewer_client(self, client, db):
+        from tests.factories import make_role, make_user
+
+        role = make_role("Consultation ménage", levels={"dashboard": 1, "planning_menage": 1})
+        client.force_login(make_user("consultation-menage@example.test", role=role))
+        return client
+
+    def test_consulter_peut_repondre(self, viewer_client, chore_campaign):
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
+
+        reponse = viewer_client.post("/menage/repondre/", {"campaign": chore_campaign.pk,
+                                                           "choice": "accept", "note": "présent"})
+
+        assert reponse.status_code == 302
+        assert Response.objects.filter(campaign=chore_campaign, choice="accept", note="présent").count() == 1
+
+    def test_consulter_peut_declarer_ses_preferences(self, viewer_client, chore_campaign):
+        from chores.models import ChorePreference
+
+        reponse = viewer_client.post("/menage/preferences/", {"campaign": chore_campaign.pk, "days": ["1"]})
+
+        assert reponse.status_code == 302
+        assert ChorePreference.objects.get(campaign=chore_campaign).days_list == [1]
+
+    def test_consulter_ne_peut_pas_creer_de_campagne(self, viewer_client, year):
+        from chores.models import Campaign
+
+        assert viewer_client.get("/menage/campagnes/").status_code == 403
+        assert viewer_client.get("/menage/campagnes/creer/").status_code == 403
+        reponse = viewer_client.post("/menage/campagnes/creer/", {
+            "label": "Campagne pirate", "week": "1", "start_date": "2026-09-01",
+            "end_date": "2026-09-07", "deadline": "2026-09-05"})
+        assert reponse.status_code == 403
+        assert Campaign.objects.count() == 0
+
+    def test_consulter_ne_voit_pas_les_boutons_de_gestion(self, viewer_client, chore_campaign):
+        page = viewer_client.get("/menage/").content.decode()
+
+        assert "/menage/campagnes/" not in page
+        assert "/menage/admin/suivi/" not in page
+
+    def test_consulter_ne_peut_pas_publier_ni_supprimer(self, viewer_client, chore_campaign):
+        from chores.models import Campaign
+
+        assert viewer_client.post("/menage/campagnes/%d/publier/" % chore_campaign.pk).status_code == 403
+        assert viewer_client.post("/menage/campagnes/%d/supprimer/" % chore_campaign.pk).status_code == 403
+        assert Campaign.objects.filter(pk=chore_campaign.pk).exists()

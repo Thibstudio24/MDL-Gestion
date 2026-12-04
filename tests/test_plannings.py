@@ -529,3 +529,82 @@ class TestPages:
     def test_le_csv_reste_le_format_par_defaut(self, admin_client, campaign, slots):
         response = admin_client.get("/planning/%d/export/" % campaign.pk)
         assert "text/csv" in response["Content-Type"]
+
+
+@pytest.fixture
+def viewer(db):
+    """Profil « Consulter » sur les deux plannings : il répond, il ne crée pas, il n'exporte pas."""
+    from tests.factories import make_role, make_user
+
+    role = make_role("Consultation plannings",
+                     levels={"dashboard": 1, "planning_salle": 1, "planning_menage": 1})
+    return make_user("consultation-test@example.test", role=role)
+
+
+@pytest.fixture
+def viewer_client(client, viewer):
+    client.force_login(viewer)
+    return client
+
+
+class TestDroitsConsulter:
+    """Niveau « Consulter » : répondre oui, créer une campagne ou exporter non."""
+
+    def test_consulter_peut_enregistrer_sa_grille(self, viewer_client, viewer, campaign, slots):
+        from django.urls import reverse
+
+        response = viewer_client.post(reverse("plannings:save_grid", args=[campaign.pk]),
+                                      {"creneaux": [str(slots[0].pk)], "note": "lundi midi"})
+
+        assert response.status_code == 302
+        answers = Availability.objects.filter(campaign=campaign, member=viewer)
+        assert answers.count() == len(slots)
+        assert answers.get(slot=slots[0]).available is True
+        assert answers.get(slot=slots[0]).note == "lundi midi"
+        assert answers.get(slot=slots[1]).available is False
+
+    def test_consulter_voit_la_grille_active(self, viewer_client, campaign, slots):
+        response = viewer_client.get("/planning/%d/" % campaign.pk)
+        page = response.content.decode()
+
+        assert response.status_code == 200
+        assert response.context["can_answer"] is True
+        assert "Enregistrer mes disponibilités" in page
+        case = re.search(r'id="creneau-%d"[^>]*>' % slots[0].pk, page)
+        assert case is not None and "disabled" not in case.group(0)
+
+    def test_consulter_ne_voit_ni_export_ni_creation(self, viewer_client, campaign, slots):
+        detail = viewer_client.get("/planning/%d/" % campaign.pk).content.decode()
+        liste = viewer_client.get("/planning/").content.decode()
+        couverture = viewer_client.get("/planning/%d/couverture/" % campaign.pk).content.decode()
+
+        assert "/planning/%d/export/" % campaign.pk not in detail
+        assert "/planning/creer/" not in liste
+        assert "/planning/%d/export/" % campaign.pk not in couverture
+
+    def test_consulter_ne_peut_pas_exporter(self, viewer_client, campaign, slots):
+        assert viewer_client.get("/planning/%d/export/" % campaign.pk).status_code == 403
+        assert viewer_client.get("/planning/%d/export/?format=pdf" % campaign.pk).status_code == 403
+
+    def test_consulter_ne_peut_pas_creer_de_campagne(self, viewer_client, year):
+        from plannings.models import Campaign
+
+        assert viewer_client.get("/planning/creer/").status_code == 403
+        reponse = viewer_client.post("/planning/creer/", {
+            "label": "Campagne pirate", "week": "1", "start_date": "2026-09-01",
+            "end_date": "2026-09-15", "slot_duration": "60"})
+        assert reponse.status_code == 403
+        assert Campaign.objects.count() == 0
+
+    def test_consulter_ne_peut_pas_modifier_la_campagne(self, viewer_client, campaign, slots):
+        assert viewer_client.post("/planning/%d/publier/" % campaign.pk).status_code == 403
+        assert viewer_client.post("/planning/%d/rappel/" % campaign.pk).status_code == 403
+        assert viewer_client.post("/planning/%d/supprimer/" % campaign.pk).status_code == 403
+        ajout = viewer_client.post("/planning/%d/creneaux/ajouter/" % campaign.pk, {
+            "weekday": "1", "start_time": "14:00", "end_time": "15:00", "capacity": "2"})
+        assert ajout.status_code == 403
+        assert Slot.objects.filter(campaign=campaign).count() == len(slots)
+
+    def test_modifier_peut_toujours_exporter(self, member_client, campaign, slots):
+        assert member_client.get("/planning/%d/export/" % campaign.pk).status_code == 200
+        assert member_client.get("/planning/%d/export/?format=pdf" % campaign.pk).status_code == 200

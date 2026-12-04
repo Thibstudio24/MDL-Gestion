@@ -6,7 +6,8 @@ PATHS = {
     "folder": '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     "coins": '<circle cx="9" cy="9" r="5"/><path d="M15.5 5.5a5 5 0 1 1 0 9"/><path d="M9 7v4"/>',
     "calendar": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
-    "broom": '<path d="M14 3l7 7-4 4-7-7z"/><path d="M10 10 4 21l7-4"/>',
+    # Manche + tête en trapèze + traits de paille : sans ces traits, la tête se lisait comme une simple flèche.
+    "broom": '<path d="M14 3l7 7-4 4-7-7z"/><path d="M11 8l4 4-6 9-7-7z"/><path d="M8.9 11.9 4.4 16.4M11.1 14.1 6.6 18.6"/>',
     "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     "users": '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.5a3.2 3.2 0 0 1 0 6.4M17 14.6c2.4.5 4 2.4 4 5.4"/>',
     "shield": '<path d="M12 3l7 3v6c0 4.4-3 8-7 9-4-1-7-4.6-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
@@ -42,6 +43,16 @@ PATHS = {
     "wifi-off": '<path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4-2.5M19 12a10 10 0 0 0-6-2.9M12 19h.01"/>',
     "grid": '<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>',
     "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5H6a2 2 0 0 0-2 2v10"/>',
+    # --- Icônes ajoutées pour lever les ambiguïtés de lecture (libellé ≠ dessin). ---
+    "settings": '<circle cx="12" cy="12" r="3"/><path d="M10.4 5 10.5 2.5h3L13.6 5l2.2.9 1.8-1.7 2.2 2.2-1.7 1.8.9 2.2 2.5.1v3l-2.5.1-.9 2.2 1.7 1.8-2.2 2.2-1.8-1.7-2.2.9-.1 2.5h-3l-.1-2.5-2.2-.9-1.8 1.7-2.2-2.2 1.7-1.8-.9-2.2-2.5-.1v-3l2.5-.1.9-2.2-1.7-1.8 2.2-2.2 1.8 1.7z"/>',
+    "calendar-check": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15 2.2 2.2 4-4.2"/>',
+    "panel-collapse": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15.5 9.5 12.5 12l3 2.5"/>',
+    "folder-tree": '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 11v6M8 14h4M8 17h4M15 14h.01M15 17h.01"/>',
+    "megaphone": '<path d="M3 10.5v3a1 1 0 0 0 1 1h2.5l6.5 4.5V5L6.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M6.5 14.5V18a1.5 1.5 0 0 0 3 0v-1.6M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/>',
+    "cloud-down": '<path d="M9.5 18H7a4 4 0 0 1 0-8 4.5 4.5 0 0 1 9 0 4 4 0 0 1 0 8h-2.5"/><path d="M12 11.5V21m0 0 3-3m-3 3-3-3"/>',
+    "queue": '<path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>',
+    "wallet": '<rect x="3" y="7" width="17" height="12" rx="2"/><path d="M3 9V6.5A1.5 1.5 0 0 1 4.5 5H16v2"/><path d="M20 11h-3.5a2 2 0 0 0 0 4H20M17 13h.01"/>',
+    "archive": '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/>',
 }
 
 
