@@ -509,7 +509,7 @@ class TestPages:
         assert "text/csv" in response["Content-Type"]
 
     def test_export_pdf_de_la_grille(self, admin_client, campaign, slots, member):
-        """Le PDF A4 paysage porte la grille puis la synthèse par membre."""
+        """Le PDF A4 paysage porte le tableau jours × créneaux puis la synthèse par membre."""
         services.save_availability(member, campaign, slots[0], True, note="")
         response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
         assert response.status_code == 200
@@ -608,3 +608,127 @@ class TestDroitsConsulter:
     def test_modifier_peut_toujours_exporter(self, member_client, campaign, slots):
         assert member_client.get("/planning/%d/export/" % campaign.pk).status_code == 200
         assert member_client.get("/planning/%d/export/?format=pdf" % campaign.pk).status_code == 200
+
+
+class TestPdfTableau:
+    """PDF : jours en colonnes, créneaux en lignes, couleur de case selon la couverture."""
+
+    def test_couleur_de_la_case(self):
+        from plannings import pdf
+
+        assert pdf.cell_state(0, 2) == "rouge"    # personne
+        assert pdf.cell_state(0, 1) == "rouge"
+        assert pdf.cell_state(1, 2) == "jaune"    # au moins un gérant, deux requis, pas tous
+        assert pdf.cell_state(2, 3) == "jaune"
+        assert pdf.cell_state(5, 6) == "jaune"
+        assert pdf.cell_state(1, 1) == "vert"     # un seul gérant requis : vert dès qu'il y a quelqu'un
+        assert pdf.cell_state(2, 2) == "vert"     # tous les gérants requis sont là
+        assert pdf.cell_state(3, 2) == "vert"
+
+    def test_jours_en_colonnes_et_creneaux_en_lignes(self, campaign, slots, member):
+        from plannings import pdf
+        from tests.factories import make_user
+
+        table = pdf.planning_table(campaign)
+        assert [day["label"] for day in table["days"]] == ["lundi", "mardi", "mercredi", "jeudi", "vendredi"]
+        assert [(row["start"], row["end"]) for row in table["rows"]] == [(time(12), time(13))]
+        assert [cell["state"] for cell in table["rows"][0]["cells"]] == ["rouge"] * 5
+
+        services.save_availability(member, campaign, slots[0], True)
+        table = pdf.planning_table(campaign)
+        assert [cell["state"] for cell in table["rows"][0]["cells"]] == ["jaune", "rouge", "rouge", "rouge", "rouge"]
+        assert [item.pk for item in table["rows"][0]["cells"][0]["members"]] == [member.pk]
+        assert table["rows"][0]["cells"][0]["capacity"] == 2
+
+        autre = make_user("autre-pdf@example.test", role=member.role)
+        services.save_availability(autre, campaign, slots[0], True)
+        table = pdf.planning_table(campaign)
+        assert table["rows"][0]["cells"][0]["state"] == "vert"
+        assert len(table["rows"][0]["cells"][0]["members"]) == 2
+
+    def test_dimanche_en_derniere_colonne_et_lignes_triees_par_heure(self, campaign):
+        from plannings import pdf
+
+        Slot.objects.create(campaign=campaign, weekday=0, start_time=time(18), end_time=time(19), capacity=1)
+        Slot.objects.create(campaign=campaign, weekday=1, start_time=time(12), end_time=time(13), capacity=1)
+
+        table = pdf.planning_table(campaign)
+
+        assert [day["weekday"] for day in table["days"]] == [1, 0]
+        assert [(row["start"], row["end"]) for row in table["rows"]] == [(time(12), time(13)), (time(18), time(19))]
+        assert table["rows"][0]["cells"][1] is None      # pas de créneau le dimanche à midi
+        assert table["rows"][1]["cells"][0] is None      # pas de créneau le lundi soir
+        assert table["rows"][1]["evening"] is True
+
+    def test_le_soir_ne_compte_que_les_internes(self, campaign, evening_slots, member):
+        from plannings import pdf
+
+        # Réponse périmée d'un externe sur un créneau du soir : elle ne doit pas compter.
+        Availability.objects.create(campaign=campaign, member=member, slot=evening_slots[0], available=True)
+
+        table = pdf.planning_table(campaign)
+        cells = [cell for row in table["rows"] for cell in row["cells"] if cell]
+
+        assert len(cells) == 2
+        assert cells[0]["members"] == [] and cells[0]["state"] == "rouge"
+        assert table["rows"][0]["evening"] is True
+
+    def test_fond_de_chaque_case(self, campaign, slots, member):
+        from plannings import pdf
+
+        services.save_availability(member, campaign, slots[0], True)
+
+        style = pdf._planning_style(pdf.planning_table(campaign))
+
+        assert ("BACKGROUND", (1, 1), (1, 1), pdf.STATE_BG["jaune"]) in style
+        assert ("BACKGROUND", (2, 1), (2, 1), pdf.STATE_BG["rouge"]) in style
+
+    def test_case_sans_creneau_reste_neutre(self, campaign):
+        from plannings import pdf
+
+        Slot.objects.create(campaign=campaign, weekday=1, start_time=time(12), end_time=time(13), capacity=1)
+        Slot.objects.create(campaign=campaign, weekday=2, start_time=time(18), end_time=time(19), capacity=1)
+
+        style = pdf._planning_style(pdf.planning_table(campaign))
+
+        assert ("BACKGROUND", (1, 1), (1, 1), pdf.STATE_BG["rouge"]) in style
+        assert ("BACKGROUND", (2, 1), (2, 1), pdf.EMPTY_BG) in style
+        assert ("BACKGROUND", (1, 2), (1, 2), pdf.EMPTY_BG) in style
+
+    def test_case_avec_beaucoup_de_membres(self, campaign, slots, member_role):
+        from plannings import pdf
+        from tests.factories import make_user
+
+        for index in range(20):
+            services.save_availability(make_user("membre%d-pdf@example.test" % index, role=member_role),
+                                       campaign, slots[0], True)
+
+        table = pdf.planning_table(campaign)
+        cell = table["rows"][0]["cells"][0]
+        flow = pdf._cell_flow(cell, pdf._styles())
+
+        assert len(cell["members"]) == 20 and cell["state"] == "vert"
+        assert "20/2" in flow[0].text
+        assert "+ 8 autre(s)" in flow[1].text
+
+    def test_export_pdf_du_tableau(self, admin_client, campaign, slots, member):
+        from tests.factories import make_user
+
+        services.save_availability(member, campaign, slots[0], True)
+        services.save_availability(make_user("autre-pdf2@example.test", role=member.role),
+                                   campaign, slots[1], True)
+
+        response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
+
+        assert response.status_code == 200
+        assert response["Content-Type"] == "application/pdf"
+        body = b"".join(response.streaming_content) if response.streaming else response.content
+        assert body.startswith(b"%PDF-")
+        assert body.count(b"/Type /Page") >= 2
+
+    def test_export_pdf_sans_creneau(self, admin_client, campaign):
+        response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
+
+        assert response.status_code == 200
+        body = b"".join(response.streaming_content) if response.streaming else response.content
+        assert body.startswith(b"%PDF-")
