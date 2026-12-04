@@ -144,9 +144,12 @@ un créneau ou en relançant.
 
 Le PDF A4 paysage comporte deux pages :
 
-1. **Grille des créneaux** — jour, horaire, intitulé, gérants requis, membres disponibles,
-   état. Les créneaux sans gérant sont surlignés en orange : c'est la page à imprimer et à
-   afficher sur la porte du foyer.
+1. **Tableau du planning** — les jours en colonnes, les créneaux en lignes, et dans chaque
+   case les membres disponibles : c'est la page à imprimer et à afficher sur la porte du
+   foyer. La couleur de la case donne l'état du créneau : **vert** quand tous les gérants
+   requis sont là, **jaune** quand il y a au moins un gérant mais pas tous (créneau qui en
+   demande au moins deux), **rouge** quand il n'y a personne. Chaque case indique aussi
+   « disponibles / requis » (ex. 1/2) et l'intitulé du créneau.
 2. **Synthèse par membre** — disponibles / indisponibles et créneaux concernés, pour relancer
    nominativement les absents.
 

@@ -57,7 +57,10 @@ Première version livrée d'un bloc.
   choisissent pas : ils découlent du droit de consulter la trésorerie.
 * Planning de la salle : une campagne par période (trimestre, semestre ou année), créneaux
   typés du lundi au dimanche avec capacité, contrôle de couverture, relance des non-répondants,
-  clôture, export CSV et PDF A4 paysage (grille + synthèse par membre).
+  clôture, export CSV et PDF A4 paysage (tableau jours × créneaux + synthèse par membre).
+  Le PDF se lit comme un tableau : jours en colonnes, créneaux en lignes, membres disponibles
+  dans chaque case, colorée selon la couverture — vert si le créneau est complet, jaune s'il y
+  a au moins un gérant mais pas tous (au moins deux requis), rouge si personne n'est disponible.
   Les réponses se font par **cases à cocher** dans un tableau jour × heure : case cochée =
   disponible, case décochée = indisponible, tout est décoché par défaut (l'ancienne réponse
   « si besoin » devient « indisponible »). La plage du soir (à partir de 18 h, heure réglable)
