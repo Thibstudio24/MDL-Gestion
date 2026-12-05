@@ -22,6 +22,34 @@ Première version livrée d'un bloc.
   (portefeuille), « Sauvegarde » (boîte d'archives) ; le balai du ménage a ses traits de
   paille. Les anciennes icônes restent définies (un rôle peut encore les référencer).
 
+### Interface mobile
+* Sous 900 px la barre latérale devient un tiroir : voile cliquable, défilement de la page
+  bloqué, arrière-plan rendu inerte, focus placé dans le tiroir puis restitué au bouton
+  d'ouverture, fermeture par le bouton « Fermer la navigation », par le voile, par la touche
+  Échap, par un lien du menu ou en repassant au-dessus de 900 px. Le tiroir affiche toujours
+  les libellés, même si la sidebar a été réduite sur ordinateur, et ne dépasse jamais 88 % de
+  la largeur de l'écran (hauteur en `dvh`). Tant qu'il est fermé, ses liens ne sont plus
+  atteignables au clavier ni lus par un lecteur d'écran.
+* Confort tactile dès 900 px et sur tout appareil dont le pointeur principal est grossier
+  (tablette, téléphone en paysage) : boutons, onglets, puces et champs d'au moins 40 px, cases
+  à cocher de 20 px, champs de saisie à 16 px (plus de zoom automatique d'iOS à la mise au
+  point), suppression du délai de double toucher.
+* Sur téléphone (640 px et moins) : recherche de la barre du haut repliée derrière une loupe,
+  filtres et formulaires empilés en pleine largeur, boutons d'action en pleine largeur, onglets
+  sur une seule ligne défilante, indicateurs de trésorerie sur deux colonnes, bandeau
+  d'installation et notifications adaptés à la largeur (les notifications se placent au-dessus
+  du bandeau d'installation et du bandeau hors ligne au lieu de les recouvrir), sommaire du
+  mode d'emploi replié en accordéon.
+* Tableaux : la première colonne reste fixe pendant le défilement horizontal, une indication
+  « Glissez pour voir plus de colonnes » apparaît quand le tableau dépasse l'écran, et un
+  tableau de cinq colonnes ou plus reçoit une largeur minimale au lieu d'être tassé.
+* Grille de disponibilités : toute la semaine tient dans l'écran (jours sur trois lettres,
+  horaire sur deux lignes) avec des cases à cocher de 24 px.
+* Corrections associées : les cases à cocher des filtres prenaient la largeur minimale des
+  champs (texte détaché de la case) ; les grilles `minmax()` pouvaient déborder sous 320 px ;
+  un graphique non initialisé pouvait élargir la page ; le sommaire du mode d'emploi affichait
+  une double numérotation.
+
 ### Comptes, droits, sécurité
 * E-mail comme identifiant, invitation à usage unique (lien + code court 6 caractères),
   verrouillage 5 tentatives / 15 minutes, sessions 14 jours révocables, ré-authentification.

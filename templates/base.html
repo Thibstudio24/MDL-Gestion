@@ -17,7 +17,8 @@
 <a class="skip-link" href="#contenu">Aller au contenu</a>
 {% include "partials/_messages.html" %}
 <div class="layout">
-  {% if user.is_authenticated %}{% include "partials/_sidebar.html" %}{% endif %}
+  {% if user.is_authenticated %}{% include "partials/_sidebar.html" %}
+  <div class="sidebar-backdrop" data-sidebar-close aria-hidden="true"></div>{% endif %}
   <div class="main">
     {% if user.is_authenticated %}{% include "partials/_topbar.html" %}{% endif %}
     <main class="content" id="contenu">

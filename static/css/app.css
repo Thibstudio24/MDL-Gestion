@@ -23,6 +23,9 @@ html {
   --shadow: 0 1px 2px rgba(16, 24, 32, .06), 0 1px 3px rgba(16, 24, 32, .04);
   --shadow-lg: 0 8px 24px rgba(16, 24, 32, .14);
   font-size: var(--base-size);
+  /* Empêche iOS d'agrandir tout le texte en paysage. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -137,8 +140,12 @@ body.sidebar-collapsed .sidebar-head { justify-content: center; }
   padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 20;
 }
-.page-title { font-size: 1rem; font-weight: 650; margin: 0; white-space: nowrap; }
+/* min-width: 0 + ellipsis : un titre de page très long se tronque au lieu de pousser
+   le sélecteur d'année et la recherche hors de la barre. */
+.page-title { font-size: 1rem; font-weight: 650; margin: 0; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }
+/* Le sélecteur d'année ne se comprime pas : c'est la recherche qui cède de la place. */
+.year-filter { flex: 0 0 auto; }
 .year-filter select { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .search { position: relative; flex: 0 1 340px; }
 /* Sélecteur plus spécifique que la règle globale « input[type=search] » plus bas :
@@ -162,6 +169,7 @@ body.sidebar-collapsed .sidebar-head { justify-content: center; }
   border-radius: 8px; background: var(--danger); color: #fff; font-size: .62rem; line-height: 15px; text-align: center;
 }
 .only-mobile { display: none; }
+.only-phone { display: none; }
 
 /* ------------------------------------------------------------------- cards */
 .card {
@@ -185,7 +193,9 @@ body.sidebar-collapsed .sidebar-head { justify-content: center; }
 .section-title { font-size: .82rem; text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 
 /* ------------------------------------------------------------------ tuiles */
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(258px, 1fr)); gap: var(--gap); }
+/* min(…, 100%) : sur un écran plus étroit que la borne, la colonne fait 100 % au lieu
+   de déborder (320 px, zoom navigateur, fenêtre étroite). */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(258px, 100%), 1fr)); gap: var(--gap); }
 .tile {
   display: flex; flex-direction: column; gap: 6px; padding: 14px 15px;
   background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--info);
@@ -267,7 +277,7 @@ input[type=time], input[type=search], input[type=url], input[type=tel], select, 
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: var(--primary); }
 textarea { min-height: 96px; resize: vertical; }
 input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--primary); }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 16px; }
 .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .checkbox-line { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin: 0 0 14px; }
@@ -277,7 +287,8 @@ legend { font-size: .85rem; font-weight: 650; padding: 0 6px; }
 .field-inline .field-label { min-width: 84px; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 16px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: var(--gap); }
 .filters .field { margin-bottom: 0; }
-.filters input, .filters select { min-width: 130px; width: auto; }
+/* Les cases à cocher ne doivent pas hériter de la largeur minimale des champs. */
+.filters input:not([type=checkbox]):not([type=radio]), .filters select { min-width: 130px; width: auto; }
 .filters-actions { display: flex; gap: 6px; margin-left: auto; }
 
 /* ------------------------------------------------------------ droits matrix */
@@ -296,7 +307,7 @@ table.matrix td:first-child, table.matrix th:first-child { text-align: left; }
 .message-success { border-left: 3px solid var(--success); }
 .message-warning { border-left: 3px solid var(--warning); }
 .message-error { border-left: 3px solid var(--danger); }
-.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 90; max-width: 340px; }
+.toasts { position: fixed; right: 16px; bottom: calc(16px + var(--toasts-lift, 0px)); display: flex; flex-direction: column; gap: 8px; z-index: 90; max-width: 340px; }
 .toast {
   background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--primary);
   border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 10px 12px; font-size: .88rem;
@@ -357,7 +368,11 @@ table.matrix td:first-child, table.matrix th:first-child { text-align: left; }
   box-shadow: var(--shadow-lg); padding: 14px 16px; display: flex; gap: 14px; align-items: center; max-width: 460px;
 }
 .install-banner p { margin: 2px 0 0; font-size: .84rem; }
+.install-banner .row { display: flex; gap: 8px; flex: 0 0 auto; }
 
+/* Un graphique dont Chart.js n'a pas encore pris la main garde sa taille par défaut
+   (300 px) : il ne doit jamais élargir la page sur un petit écran. */
+canvas { max-width: 100%; }
 .document-page { max-width: 86ch; }
 .rich h1, .rich h2, .rich h3 { margin-top: 1.1em; }
 .rich table { border-collapse: collapse; }
@@ -393,9 +408,12 @@ table.avail-grid td.is-locked { background: color-mix(in srgb, var(--text) 8%, t
 table.avail-grid td.is-locked .avail-check, table.avail-grid td.is-locked input { cursor: not-allowed; }
 table.avail-grid td.is-locked input { opacity: .4; }
 table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
+/* Variantes courtes (jour sur 3 lettres, horaire sur deux lignes) : affichées à la place
+   des libellés complets sur téléphone pour que toute la semaine tienne dans l'écran. */
+.day-short { display: none; }
 
 /* ------------------------------------------------------------------ palette */
-.palette-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.palette-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 12px; }
 .palette-choice { border: 2px solid var(--border); border-radius: var(--radius); padding: 8px; cursor: pointer; background: var(--surface); text-align: left; }
 .palette-choice.is-active { border-color: var(--primary); }
 .palette-choice svg { width: 100%; height: auto; border-radius: 4px; display: block; }
@@ -406,14 +424,8 @@ table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
 .meter span { display: block; height: 100%; background: var(--primary); }
 
 /* ------------------------------------------------------------------ mobile */
-@media (max-width: 900px) {
-  .sidebar { position: fixed; left: 0; top: 0; z-index: 70; transform: translateX(-100%); transition: transform .16s ease; box-shadow: var(--shadow-lg); }
-  body.sidebar-open .sidebar { transform: translateX(0); }
-  .only-mobile { display: inline-grid; }
-  .search { flex-basis: 180px; }
-  .content { padding: 14px; }
-  .page-title { display: none; }
-}
+/* Toutes les règles mobiles sont regroupées en fin de fichier (voir « mobile »),
+   pour passer après les règles de base à spécificité égale. */
 
 /* --------------------------------------------------------------------- print */
 @media print {
@@ -432,12 +444,17 @@ table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
 
 /* --------------------------------------------------------------------- aide */
 .help-layout { display: grid; grid-template-columns: 260px 1fr; gap: 22px; align-items: start; }
+/* Le sommaire est un <details> : sur ordinateur il reste ouvert, son résumé est masqué
+   et le titre « Mode d'emploi » est affiché ; sur téléphone le résumé sert de bouton
+   pour le déplier (voir le bloc « mobile »). Les liens portent déjà leur numéro. */
+.help-nav > summary { display: none; }
+.help-title { display: block; margin-bottom: 6px; }
+.help-nav .help-toc { list-style: none; padding-left: 0; }
 .help-nav { position: sticky; top: calc(var(--topbar-h) + 12px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-size: .84rem; max-height: 78vh; overflow-y: auto; }
 .help-nav ol { padding-left: 1.1rem; margin: 8px 0; }
 .help-nav li { margin-bottom: 3px; }
 .help-extra { list-style: none; padding: 0; margin: 10px 0 0; border-top: 1px solid var(--border); padding-top: 8px; }
 .help-body { max-width: 84ch; }
-@media (max-width: 900px) { .help-layout { grid-template-columns: 1fr; } .help-nav { position: static; max-height: none; } }
 
 /* ------------------------------------------------------- liste de définitions */
 .detail-list { display: grid; grid-template-columns: 160px 1fr; gap: 4px 14px; margin: 0 0 16px; }
@@ -456,12 +473,11 @@ table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
 .modal { border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; max-width: 620px; width: 92%; box-shadow: var(--shadow-lg); background: var(--surface); color: var(--text); }
 .modal::backdrop { background: rgba(15, 20, 26, .45); }
 .modal h3 { margin-top: 0; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--gap); }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--gap); }
 .twofa-grid { display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: start; }
 .qr svg, .qr img { width: 200px; height: 200px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; list-style: none; padding: 0; }
+.codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 8px; list-style: none; padding: 0; }
 .codes li { border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 8px 10px; }
-@media (max-width: 700px) { .twofa-grid { grid-template-columns: 1fr; } }
 
 /* ----------------------------------------------------------------- documents */
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -481,7 +497,7 @@ table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
 .image-viewer { max-width: 100%; height: auto; display: block; margin: 0 auto; }
 
 /* --------------------------------------------------------------- indicateurs */
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--gap); margin-bottom: 14px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: var(--gap); margin-bottom: 14px; }
 .kpi {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 12px 14px; display: flex; flex-direction: column; gap: 2px;
@@ -530,3 +546,205 @@ tr.is-unread td { background: color-mix(in srgb, var(--primary) 7%, transparent)
 .bell-empty { padding: 12px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 .bell-foot { padding: 8px 12px; border-top: 1px solid var(--border); }
 .bell-foot a { color: var(--accent); text-decoration: none; font-size: .9rem; }
+
+/* ================================================================== mobile */
+/* Trois paliers : 900 px (tiroir de navigation à la place de la sidebar), 640 px
+   (téléphone : contrôles pleine largeur, tableaux à première colonne fixe) et 380 px
+   (très petits écrans). Les règles de confort tactile s'appliquent dès 900 px et sur
+   tout appareil dont le pointeur principal est grossier (tablette, téléphone en
+   paysage). Ce bloc est en fin de fichier pour passer après les règles de base quand
+   la spécificité est égale. */
+
+.sidebar-backdrop { display: none; }
+
+/* ----------------------------------------------------------- confort tactile */
+@media (max-width: 900px), (pointer: coarse) {
+  /* Supprime le délai de double toucher et le zoom accidentel sur les commandes. */
+  a, button, input, select, textarea, summary, .tab, .nav-item { touch-action: manipulation; }
+  .btn, .btn-sm { min-height: 40px; }
+  .btn-lg { min-height: 46px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .nav-item, .tab { min-height: 44px; }
+  .tab { display: inline-flex; align-items: center; }
+  .chip { min-height: 38px; }
+  .checkbox-line { min-height: 40px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
+  /* 16 px évite le zoom automatique d'iOS à la mise au point d'un champ. */
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=date],
+  input[type=time], input[type=search], input[type=url], input[type=tel], select, textarea {
+    font-size: 16px; min-height: 42px;
+  }
+  .search input[type=search] { font-size: 16px; }
+}
+
+/* ------------------------------------------------- tiroir de navigation (900) */
+@media (max-width: 900px) {
+  /* Tiroir : sorti de l'écran ET invisible (visibility) pour que ses liens ne
+     reçoivent ni le focus clavier ni le lecteur d'écran tant qu'il est fermé. */
+  .sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 70;
+    width: min(var(--sidebar-w), 88vw); flex-basis: auto;
+    height: 100vh; height: 100dvh;
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform .18s ease, visibility 0s linear .18s;
+    box-shadow: var(--shadow-lg); overscroll-behavior: contain;
+  }
+  body.sidebar-open .sidebar { transform: translateX(0); visibility: visible; transition: transform .18s ease, visibility 0s; }
+  /* La réduction choisie sur ordinateur ne doit pas masquer les libellés du tiroir. */
+  body.sidebar-collapsed .sidebar { width: min(var(--sidebar-w), 88vw); flex-basis: auto; }
+  body.sidebar-collapsed .brand-text, body.sidebar-collapsed .nav-label,
+  body.sidebar-collapsed .profile-text, body.sidebar-collapsed .nav-badge { display: flex; }
+  body.sidebar-collapsed .sidebar-head { justify-content: flex-start; }
+  .sidebar-toggle { display: none; }
+  .nav-item { padding: 10px 12px; font-size: .95rem; }
+  .nav-icon { width: 22px; height: 22px; }
+  .sidebar-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 65;
+    background: rgba(15, 20, 26, .45); opacity: 0; pointer-events: none; transition: opacity .18s ease;
+  }
+  body.sidebar-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
+  body.sidebar-open { overflow: hidden; }
+  .only-mobile { display: inline-grid; }
+  .search { flex-basis: 180px; }
+  .content { padding: 14px; }
+  .page-title { display: none; }
+
+  /* Aide : le sommaire devient un accordéon replié (details/summary). */
+  .help-layout { grid-template-columns: 1fr; }
+  .help-nav { position: static; max-height: none; padding: 0; }
+  .help-nav > summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 46px; padding: 10px 14px; cursor: pointer; font-weight: 650; font-size: .95rem; list-style: none;
+  }
+  .help-nav > summary::-webkit-details-marker { display: none; }
+  .help-nav > summary::after { content: "▾"; opacity: .6; transition: transform .15s ease; }
+  .help-nav[open] > summary { border-bottom: 1px solid var(--border); }
+  .help-nav[open] > summary::after { transform: rotate(180deg); }
+  .help-title { display: none; }
+  .help-nav-body > ol, .help-nav-body > ul { margin: 0; padding: 10px 14px 12px; }
+  .help-nav a { display: block; padding: 9px 0; }
+}
+
+/* ------------------------------------------------------------ téléphone (640) */
+@media (max-width: 640px) {
+  /* theme.css est chargé après ce fichier : il faut une spécificité supérieure à
+     « html[data-density=…] » pour ajuster la taille de base sur téléphone. */
+  html[data-density][data-density="confort"] { --base-size: 15px; --cell-pad: 8px 10px; }
+  html[data-density][data-density="compacte"] { --base-size: 14px; }
+
+  .content { padding: 12px 12px 24px; }
+  body.bare .content { padding-top: 3vh; }
+
+  /* Barre du haut : recherche repliée derrière une loupe. */
+  .topbar { height: auto; min-height: var(--topbar-h); padding: 6px 8px; gap: 4px; flex-wrap: wrap; }
+  .topbar-actions { gap: 0; }
+  .year-filter select { width: auto; max-width: 34vw; min-height: 40px; padding: 8px 6px; font-size: 14px; }
+  .only-phone { display: inline-grid; }
+  .search { display: none; order: 10; flex: 1 0 100%; padding: 2px 0 4px; }
+  body.search-open .search { display: block; }
+
+  /* Boutons et formulaires : tout en pleine largeur. */
+  .btn { padding: 8px 14px; max-width: 100%; }
+  .btn-sm { padding: 6px 12px; font-size: .88rem; }
+  textarea { min-height: 110px; }
+  .checkbox-line { margin-bottom: 4px; }
+  .field-inline { flex-direction: column; align-items: stretch; gap: 4px; }
+  .field-inline .field-label { min-width: 0; }
+  .form-grid { grid-template-columns: 1fr; }
+  .form-row { flex-direction: column; align-items: stretch; }
+  .form-row .btn { justify-content: center; }
+  .filters { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  .filters input:not([type=checkbox]):not([type=radio]), .filters select { width: 100%; min-width: 0; }
+  .filters .checkbox-line { margin-bottom: 0; }
+  .filters-actions { margin-left: 0; flex-wrap: wrap; }
+  .filters-actions .btn { flex: 1 1 0; justify-content: center; }
+
+  /* Cartes, en-têtes de page, onglets. */
+  .card-head { flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+  .card-body { padding: 14px; }
+  .card-foot { flex-wrap: wrap; padding: 10px 14px; }
+  .page-head { gap: 10px; margin-bottom: 12px; }
+  .page-heading { font-size: 1.2rem; }
+  .page-actions { width: 100%; margin-left: 0; }
+  .page-actions > .btn, .page-actions > form { flex: 1 1 auto; }
+  /* Les formulaires ont un style inline « display:inline » dans les gabarits. */
+  .page-actions > form { display: flex !important; }
+  .page-actions > form.field { flex: 1 1 100%; }
+  .page-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 0 0 auto; white-space: nowrap; }
+  .chip { padding: 6px 12px; }
+  .detail-list { grid-template-columns: 1fr; gap: 0; }
+  .detail-list dt { margin-top: 8px; }
+  .detail-list dd { margin-bottom: 6px; }
+  .twofa-grid { grid-template-columns: 1fr; }
+  .qr svg, .qr img { max-width: 100%; height: auto; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi { padding: 10px 12px; }
+  .kpi-value { font-size: 1.3rem; }
+
+  /* Tableaux : la première colonne reste visible pendant le défilement horizontal.
+     Son fond doit être opaque et reprendre la teinte de la ligne. */
+  .table-wrap table.data th:first-child,
+  .table-wrap table.data td:first-child {
+    position: sticky; left: 0; z-index: 2;
+    background: var(--surface); box-shadow: 1px 0 0 var(--border);
+  }
+  .table-wrap table.data thead th:first-child { z-index: 3; background: var(--bg); }
+  .table-wrap table.data tfoot td:first-child { background: var(--bg); }
+  .table-wrap table.data tbody tr:hover td:first-child { background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
+  .table-wrap table.data tr.row-danger td:first-child { background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+  .table-wrap table.data tr.row-warning td:first-child { background: color-mix(in srgb, var(--warning) 8%, var(--surface)); }
+  .table-wrap table.data tr.is-locked td:first-child { background: color-mix(in srgb, var(--info) 8%, var(--surface)); }
+  .table-wrap table.data tr.is-warning td:first-child { background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+  .table-wrap table.data tr.is-error td:first-child { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+  .table-wrap table.data tr.is-unread td:first-child { background: color-mix(in srgb, var(--primary) 7%, var(--surface)); }
+  /* Un tableau à cinq colonnes ou plus devient illisible s'il est tassé dans la largeur
+     d'un téléphone : on lui impose une largeur minimale, il se parcourt horizontalement.
+     (La grille de disponibilités, qui a sa propre mise en page, est exclue.) */
+  .table-wrap table.data:not(.avail-grid):has(thead th:nth-child(5)) { min-width: 38rem; }
+  /* Indication posée par app.js quand le tableau dépasse la largeur de l'écran. */
+  .table-wrap.has-overflow::before {
+    content: "↔ Glissez pour voir plus de colonnes";
+    position: sticky; left: 0; display: block; width: max-content; max-width: 100%;
+    padding: 7px 12px; font-size: .78rem; color: color-mix(in srgb, var(--text) 58%, transparent);
+  }
+
+  /* Grille de disponibilités : toute la semaine tient dans l'écran, cases plus grandes. */
+  table.avail-grid thead th { padding: 6px 4px; font-size: .8rem; }
+  table.avail-grid th[scope=row] { padding: 6px 8px; font-size: .82rem; line-height: 1.2; white-space: normal; }
+  table.avail-grid td { padding: 4px 2px; }
+  .avail-check { min-height: 44px; }
+  .avail-check input[type=checkbox] { width: 24px; height: 24px; }
+  .day-long { display: none; }
+  .day-short { display: inline; }
+  .slot-sep { display: none; }
+  .slot-time { display: block; }
+
+  /* Messages, notifications, bandeaux. */
+  .messages { padding: 8px 12px 0; }
+  .toasts { left: 12px; right: 12px; max-width: none; }
+  .install-banner {
+    left: 12px; right: 12px; bottom: 12px; transform: none; max-width: none;
+    flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px;
+  }
+  .install-banner .row .btn { flex: 1 1 0; justify-content: center; }
+  body.is-offline .install-banner { bottom: 52px; }
+  .offline-banner { padding: 8px 12px; }
+  .footer { padding: 12px 14px; }
+  .footer .grow { display: none; }
+  .auth-card { padding: 20px 18px; }
+  .modal { padding: 16px; }
+  .empty { padding: 24px 14px; }
+}
+
+/* ------------------------------------------------- très petits écrans (380) */
+@media (max-width: 380px) {
+  .content { padding: 10px 10px 20px; }
+  .topbar { padding: 6px 4px; gap: 2px; }
+  .icon-btn { width: 38px; height: 38px; }
+  .year-filter select { max-width: 30vw; }
+  .card-body { padding: 12px; }
+  .btn { padding: 8px 11px; }
+}

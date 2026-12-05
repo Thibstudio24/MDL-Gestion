@@ -1,5 +1,5 @@
 {% load ui %}<header class="topbar">
-  <button type="button" class="icon-btn only-mobile" data-sidebar-open aria-label="Ouvrir la navigation">{% icon 'list' 20 %}</button>
+  <button type="button" class="icon-btn only-mobile" data-sidebar-open aria-controls="sidebar" aria-expanded="false" aria-label="Ouvrir la navigation">{% icon 'list' 20 %}</button>
   <h1 class="page-title">{{ page_title|default:'' }}</h1>
   {% if current_year %}
   <form class="year-filter" method="get" action="">
@@ -11,10 +11,11 @@
     </select>
   </form>
   {% endif %}
-  <form class="search" method="get" action="/documents/" role="search">
+  <form class="search" id="global-search" method="get" action="/documents/" role="search">
     <span class="search-icon">{% icon 'search' 16 %}</span>
     <input type="search" name="q" placeholder="Rechercher un document, une écriture…" aria-label="Rechercher">
   </form>
+  <button type="button" class="icon-btn only-phone" data-search-toggle aria-controls="global-search" aria-expanded="false" aria-label="Rechercher">{% icon 'search' 18 %}</button>
   <span class="grow"></span>
   <div class="topbar-actions">
     <button type="button" class="icon-btn" data-mode-toggle title="Clair / sombre" aria-label="Basculer clair ou sombre">{% icon 'moon' 18 %}</button>

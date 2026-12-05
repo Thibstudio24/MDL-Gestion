@@ -14,6 +14,11 @@ concernée ; « Tout marquer lu » solde le compteur. Le petit chiffre à côté
 * Densité **confort** ou **compacte** : Réglages → Apparence.
 * Six palettes × clair/sombre ; l'administration peut imposer un rendu à toute l'association.
 * Tout écran est imprimable : bouton **Imprimer** ou `Ctrl + P`.
+
+Sur **téléphone**, la barre latérale devient un tiroir : le bouton en haut à gauche l'ouvre, la
+croix ou la touche Échap la referme. La recherche se déplie avec la loupe. Les tableaux se font
+glisser horizontalement, la première colonne reste visible, et la grille de disponibilités
+affiche toute la semaine. Le site s'installe comme une application : voir « Application (PWA) ».
 """),
     ("2", "Installer chez soi pour essayer (3 minutes, SQLite)", """
 ```bash
