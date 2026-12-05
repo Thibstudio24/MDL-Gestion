@@ -41,16 +41,101 @@
   /* --------------------------------------------------------------- sidebar */
   var collapsed = localStorage.getItem('mdl.sidebar') === 'collapsed';
   if (collapsed) { body.classList.add('sidebar-collapsed'); }
+
+  /* Sous 900 px la sidebar devient un tiroir : voile cliquable, défilement de la page
+     bloqué, arrière-plan rendu inerte, focus placé dans le tiroir puis restitué. */
+  var mobileQuery = window.matchMedia('(max-width: 900px)');
+  var sidebar = document.getElementById('sidebar');
+  var sidebarOpener = document.querySelector('[data-sidebar-open]');
+
+  function setBackgroundInert(state) {
+    Array.prototype.forEach.call(
+      document.querySelectorAll('.main, #django-messages, #toasts, #install-banner'),
+      function (node) {
+        if (state) { node.setAttribute('inert', ''); } else { node.removeAttribute('inert'); }
+      });
+  }
+
+  function openSidebar() {
+    if (!sidebar || body.classList.contains('sidebar-open')) { return; }
+    body.classList.add('sidebar-open');
+    if (sidebarOpener) { sidebarOpener.setAttribute('aria-expanded', 'true'); }
+    setBackgroundInert(true);
+    var first = sidebar.querySelector('.nav-item');
+    if (first) { first.focus({ preventScroll: true }); }
+  }
+
+  function closeSidebar(restoreFocus) {
+    if (!body.classList.contains('sidebar-open')) { return; }
+    body.classList.remove('sidebar-open');
+    if (sidebarOpener) { sidebarOpener.setAttribute('aria-expanded', 'false'); }
+    setBackgroundInert(false);
+    if (restoreFocus && sidebarOpener) { sidebarOpener.focus({ preventScroll: true }); }
+  }
+
   document.addEventListener('click', function (event) {
     if (event.target.closest('[data-sidebar-toggle]')) {
       body.classList.toggle('sidebar-collapsed');
       localStorage.setItem('mdl.sidebar', body.classList.contains('sidebar-collapsed') ? 'collapsed' : 'open');
     }
-    if (event.target.closest('[data-sidebar-open]')) { body.classList.add('sidebar-open'); }
+    if (event.target.closest('[data-sidebar-open]')) { openSidebar(); return; }
+    if (event.target.closest('[data-sidebar-close]')) { closeSidebar(true); return; }
+    if (sidebar && event.target.closest('.sidebar a')) { closeSidebar(false); }
   });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') { body.classList.remove('sidebar-open'); }
+    if (event.key === 'Escape') { closeSidebar(true); return; }
+    if (event.key !== 'Tab' || !sidebar || !body.classList.contains('sidebar-open')) { return; }
+    var items = Array.prototype.slice.call(
+      sidebar.querySelectorAll('a[href], button:not([disabled])'));
+    if (!items.length) { return; }
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   });
+  mobileQuery.addEventListener('change', function (event) {
+    if (!event.matches) { closeSidebar(false); }
+  });
+
+  /* ------------------------------------------------- recherche (téléphone) */
+  var searchToggle = document.querySelector('[data-search-toggle]');
+  var searchForm = document.getElementById('global-search');
+  function setSearchOpen(open) {
+    body.classList.toggle('search-open', open);
+    if (searchToggle) { searchToggle.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+    if (open && searchForm) {
+      var input = searchForm.querySelector('input');
+      if (input) { input.focus(); }
+    }
+  }
+  if (searchToggle) {
+    searchToggle.addEventListener('click', function () {
+      setSearchOpen(!body.classList.contains('search-open'));
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && body.classList.contains('search-open')) {
+        setSearchOpen(false);
+        searchToggle.focus();
+      }
+    });
+  }
+
+  /* ------------------------------------- aide : sommaire replié sur téléphone */
+  var helpNav = document.querySelector('details.help-nav');
+  if (helpNav) {
+    var syncHelpNav = function (event) { helpNav.open = !event.matches; };
+    mobileQuery.addEventListener('change', syncHelpNav);
+    syncHelpNav(mobileQuery);
+  }
+
+  /* ------------------------- tableaux : indication quand ils dépassent l'écran */
+  function refreshTableHints() {
+    Array.prototype.forEach.call(document.querySelectorAll('.table-wrap'), function (wrap) {
+      wrap.classList.toggle('has-overflow', wrap.scrollWidth > wrap.clientWidth + 1);
+    });
+  }
+  window.addEventListener('resize', refreshTableHints);
+  refreshTableHints();
 
   /* ------------------------------------------------------------------ thème */
   function applyMode(mode) {
@@ -93,8 +178,18 @@
   window.mdlPrefs = persistPrefs;
 
   /* ---------------------------------------------------------------- hors ligne */
+  /* Les notifications ne doivent recouvrir ni le bandeau hors ligne ni la bannière
+     d'installation : on les remonte au-dessus (variable --toasts-lift). */
+  function liftToasts() {
+    var banner = document.getElementById('install-banner');
+    var lift = body.classList.contains('is-offline') ? 48 : 0;
+    if (banner && !banner.hidden) { lift = Math.max(lift, banner.offsetHeight + 24); }
+    body.style.setProperty('--toasts-lift', lift + 'px');
+  }
+
   function setOffline(state) {
     localStorage.setItem('offline', state ? '1' : '0');
+    body.classList.toggle('is-offline', state);
     var existing = document.querySelector('.offline-banner');
     if (state && !existing) {
       var banner = document.createElement('div');
@@ -109,6 +204,7 @@
       button.disabled = state;
       button.title = state ? 'Vous êtes hors ligne : les saisies reprendront à la reconnexion.' : '';
     });
+    liftToasts();
   }
   window.addEventListener('online', function () { setOffline(false); toast('Connexion rétablie', 'success'); });
   window.addEventListener('offline', function () { setOffline(true); });
@@ -146,7 +242,7 @@
     event.preventDefault();
     deferredPrompt = event;
     var banner = document.getElementById('install-banner');
-    if (banner && localStorage.getItem('mdl.install-dismissed') !== '1') { banner.hidden = false; }
+    if (banner && localStorage.getItem('mdl.install-dismissed') !== '1') { banner.hidden = false; liftToasts(); }
   });
   document.addEventListener('click', function (event) {
     if (event.target.closest('[data-install-accept]') && deferredPrompt) {
@@ -154,13 +250,13 @@
       deferredPrompt.userChoice.then(function () {
         deferredPrompt = null;
         var banner = document.getElementById('install-banner');
-        if (banner) { banner.hidden = true; }
+        if (banner) { banner.hidden = true; liftToasts(); }
       });
     }
     if (event.target.closest('[data-install-dismiss]')) {
       localStorage.setItem('mdl.install-dismissed', '1');
       var banner = document.getElementById('install-banner');
-      if (banner) { banner.hidden = true; }
+      if (banner) { banner.hidden = true; liftToasts(); }
     }
     if (event.target.closest('[data-clear-cache]')) {
       if (navigator.serviceWorker && navigator.serviceWorker.controller) {

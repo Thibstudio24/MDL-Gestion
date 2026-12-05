@@ -8,6 +8,7 @@
       </span>
     </a>
     <button type="button" class="icon-btn sidebar-toggle" data-sidebar-toggle title="Réduire la sidebar" aria-label="Réduire la sidebar">{% icon 'panel-collapse' 18 %}</button>
+    <button type="button" class="icon-btn only-mobile" data-sidebar-close title="Fermer la navigation" aria-label="Fermer la navigation">{% icon 'cross' 18 %}</button>
   </div>
   {% for group in nav_groups %}
   <nav class="nav-group" aria-label="{{ group.key }}">

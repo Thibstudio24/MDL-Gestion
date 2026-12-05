@@ -25,10 +25,10 @@
       <strong>indisponible</strong>. Tout est décoché par défaut.</p>
     <form method="post" action="{% url 'plannings:save_grid' campaign.pk %}">{% csrf_token %}
     <div class="table-wrap"><table class="data avail-grid">
-      <thead><tr><th scope="col">Horaire</th>{% for day in grid.days %}<th scope="col">{{ day.label|capfirst }}</th>{% endfor %}</tr></thead>
+      <thead><tr><th scope="col">Horaire</th>{% for day in grid.days %}<th scope="col"><span class="day-long">{{ day.label|capfirst }}</span><span class="day-short">{{ day.label|slice:":3"|capfirst }}</span></th>{% endfor %}</tr></thead>
       <tbody>{% for row in grid.rows %}
         <tr{% if row.evening %} class="is-evening"{% endif %}>
-          <th scope="row">{{ row.start|time:"H:i" }} – {{ row.end|time:"H:i" }}{% if row.evening %} <span class="badge badge-muted">soir</span>{% endif %}</th>
+          <th scope="row"><span class="slot-time">{{ row.start|time:"H:i" }}</span><span class="slot-sep"> – </span><span class="slot-time">{{ row.end|time:"H:i" }}</span>{% if row.evening %} <span class="badge badge-muted">soir</span>{% endif %}</th>
           {% for cell in row.cells %}
           <td{% if not cell.slot %} class="is-empty"{% elif cell.locked %} class="is-locked"{% endif %}>
             {% if cell.slot %}<label class="avail-check"><input type="checkbox" name="creneaux" value="{{ cell.slot.pk }}" id="creneau-{{ cell.slot.pk }}"
