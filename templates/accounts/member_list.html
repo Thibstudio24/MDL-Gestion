@@ -26,7 +26,9 @@
 <div class="card"><div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Nom</th><th>Fonction</th><th>Rôle</th><th>Statut</th><th>A2F</th>{% if charte_active %}<th>Charte</th>{% endif %}<th>Dernière activité</th><th></th></tr></thead>
 <tbody>{% for member in page_obj %}
-<tr><td><a href="/membres/{{ member.pk }}/"><strong>{{ member.get_full_name|default:member.email }}</strong></a><br><span class="small muted">{{ member.email }}</span></td>
+<tr><td><div class="member-cell">{% include "partials/_avatar.html" with member=member size="avatar-md" %}
+<div class="member-cell-text"><a href="/membres/{{ member.pk }}/"><strong>{{ member.get_full_name|default:member.email }}</strong></a>
+<span class="small muted">{{ member.email }}</span></div></div></td>
 <td>{{ member.display_function|default:"—" }}</td><td>{{ member.role.name|default:"—" }}</td>
 <td>{% status_badge member.status member.get_status_display %}{% if member.is_boarder %} <span class="badge badge-info">interne</span>{% endif %}</td>
 <td>{% if member.two_factor_on %}{% status_badge "validated" "oui" %}{% else %}{% status_badge "inactive" "non" %}{% endif %}</td>

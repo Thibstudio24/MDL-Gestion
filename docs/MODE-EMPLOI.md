@@ -53,6 +53,13 @@ d'un membre, un administrateur peut **anonymiser** (l'historique reste lisible s
 nom pseudonymisé) ou **supprimer définitivement** le compte, sans laisser de traces
 (confirmation tapée « SUPPRIMER », irréversible).
 
+**Photo** : chaque membre peut ajouter la sienne dans Mes paramètres → Profil ; un
+administrateur peut le faire pour n'importe quel membre (Membres → Modifier). Elle
+s'affiche **en miniature** à côté du nom dans la liste des membres (ou les initiales
+s'il n'y en a pas) et **en grand** sur la fiche du membre. La miniature est un petit
+fichier de 160 px, créé automatiquement : la liste reste légère sur téléphone. La photo
+et sa miniature sont effacées avec le compte.
+
 **RGPD et chartes** : Réglages → Marque & textes → Textes légaux. Le bouton
 « Générer les textes par défaut » crée la politique de protection des données (RGPD),
 la charte d'utilisation, les mentions légales et l'extrait de règlement, personnalisés
@@ -166,19 +173,20 @@ Planning → *Couverture* : taux de réponse nominatif, relances individuelles o
 publication reste possible malgré les trous — l'administrateur complète à la main en ajoutant
 un créneau ou en relançant.
 
-Le PDF A4 paysage comporte deux pages :
+Le PDF tient sur **une seule page A4 paysage**, sans en-tête ni pied de page et avec des
+marges fines : c'est la feuille à imprimer et à afficher sur la porte du foyer. Les jours sont
+en colonnes, les créneaux en lignes, et dans chaque case les membres disponibles. La couleur
+de la case donne l'état du créneau : **vert** quand tous les gérants requis sont là, **jaune**
+quand il y a au moins un gérant mais pas tous (créneau qui en demande au moins deux), **rouge**
+quand il n'y a personne. Chaque case indique aussi « disponibles / requis » (ex. 1/2) et
+l'intitulé du créneau.
 
-1. **Tableau du planning** — les jours en colonnes, les créneaux en lignes, et dans chaque
-   case les membres disponibles : c'est la page à imprimer et à afficher sur la porte du
-   foyer. La couleur de la case donne l'état du créneau : **vert** quand tous les gérants
-   requis sont là, **jaune** quand il y a au moins un gérant mais pas tous (créneau qui en
-   demande au moins deux), **rouge** quand il n'y a personne. Chaque case indique aussi
-   « disponibles / requis » (ex. 1/2) et l'intitulé du créneau.
-2. **Synthèse par membre** — disponibles / indisponibles et créneaux concernés, pour relancer
-   nominativement les absents.
+Si le tableau est trop dense pour tenir sur la page, il est resserré (police, puis nombre de
+noms par case, qui deviennent « + N autre(s) ») ; une campagne vraiment très chargée peut
+déborder sur une deuxième page plutôt que de devenir illisible.
 
 Le même export existe en CSV (bouton **CSV** sur la grille) pour retravailler les données dans
-un tableur.
+un tableur : c'est lui qui donne, par membre, les créneaux disponibles et indisponibles.
 
 ## 20. Relancer et clôturer une campagne
 

@@ -162,6 +162,15 @@ class User(AbstractBaseUser):
         return ((self.first_name[:1] or "") + (self.last_name[:1] or "")).upper() or "?"
 
     @property
+    def photo_miniature(self) -> str:
+        """Chemin de la miniature de la photo (créée à la volée si besoin), ou ``""`` sans photo."""
+        if not self.photo:
+            return ""
+        from accounts import services
+
+        return services.miniature(self.photo.name)
+
+    @property
     def is_administrator_flag(self) -> bool:
         return bool(self.role and self.role.is_administrator)
 
@@ -240,6 +249,9 @@ class User(AbstractBaseUser):
         self.phone = ""
         self.gender = ""
         if self.photo:
+            from accounts import services
+
+            services.supprimer_miniature(self.photo.name)
             self.photo.delete(save=False)
         self.totp_secret = ""
         self.totp_enabled = False

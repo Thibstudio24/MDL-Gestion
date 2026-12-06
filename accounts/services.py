@@ -365,6 +365,73 @@ def contexte_charte(request, document, *, erreur: str = "", next_url: str = "") 
     }
 
 
+# --------------------------------------------------------------------------- #
+# Photo de profil : une miniature pour les listes, la photo entière pour la fiche
+# --------------------------------------------------------------------------- #
+#: Côté de la miniature en pixels : de quoi remplir une vignette de 36 px, même sur écran dense.
+MINIATURE_TAILLE = 160
+#: Au-delà, l'image entière serait chargée en mémoire pour rien : on laisse la photo d'origine.
+MINIATURE_PIXELS_MAX = 40_000_000
+
+
+def chemin_miniature(name: str) -> str:
+    """Chemin de la miniature d'une photo : ``avatars/2026/x.jpg`` → ``avatars/2026/miniatures/x.jpg``."""
+    dossier, _, fichier = name.rpartition("/")
+    return "/".join(part for part in (dossier, "miniatures", fichier) if part)
+
+
+def miniature(name: str) -> str:
+    """Chemin de la miniature d'une photo, créée à la volée si elle n'existe pas encore.
+
+    La photo d'origine est renvoyée si la miniature ne peut pas être produite
+    (image illisible ou géante, stockage indisponible) : l'affichage reste
+    correct, seule la taille du fichier téléchargé en souffre.
+    """
+    import io
+
+    from django.core.files.base import ContentFile
+    from django.core.files.storage import default_storage
+
+    if not name:
+        return ""
+    cible = chemin_miniature(name)
+    if default_storage.exists(cible):
+        return cible
+    try:
+        from PIL import Image, ImageOps
+
+        with default_storage.open(name, "rb") as source:
+            image = Image.open(source)
+            format_image = image.format or "JPEG"
+            if format_image == "JPEG":
+                # Décode l'image à une taille proche de la miniature : une photo de téléphone
+                # ne mobilise pas des dizaines de mégaoctets pour un carré de 160 px.
+                image.draft("RGB", (MINIATURE_TAILLE, MINIATURE_TAILLE))
+            if image.size[0] * image.size[1] > MINIATURE_PIXELS_MAX:
+                raise ValueError("image trop grande pour une miniature")
+            image.load()
+        image = ImageOps.exif_transpose(image)
+        image.thumbnail((MINIATURE_TAILLE, MINIATURE_TAILLE))
+        image.info.pop("exif", None)
+        sortie = io.BytesIO()
+        image.save(sortie, format=format_image)
+        default_storage.save(cible, ContentFile(sortie.getvalue()))
+    except Exception:
+        return name
+    return cible
+
+
+def supprimer_miniature(name: str) -> None:
+    """Efface la miniature d'une photo (la photo elle-même n'est pas touchée)."""
+    from django.core.files.storage import default_storage
+
+    if not name:
+        return
+    cible = chemin_miniature(name)
+    if default_storage.exists(cible):
+        default_storage.delete(cible)
+
+
 def remind_invitations() -> int:
     """Relance automatique à J-1 (et signalement à l'expiration)."""
     soon = timezone.now() + timedelta(days=1)

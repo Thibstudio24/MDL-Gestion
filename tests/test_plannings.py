@@ -11,6 +11,32 @@ from plannings import services
 from plannings.models import Availability, Slot
 
 
+def pdf_pages(body: bytes) -> int:
+    """Nombre de pages d'un PDF ReportLab (le nœud /Pages de l'arbre ne compte pas)."""
+    return len(re.findall(rb"/Type /Page(?![s])", body))
+
+
+def pdf_text(body: bytes) -> str:
+    """Texte écrit dans un PDF ReportLab (flux ASCII85 puis zlib), pour vérifier ce qui est imprimé."""
+    import base64
+    import zlib
+
+    morceaux = []
+    for match in re.finditer(rb"stream\r?\n(.*?)endstream", body, re.S):
+        brut = match.group(1).strip()
+        if brut.endswith(b"~>"):
+            brut = brut[:-2]
+        try:
+            flux = zlib.decompress(base64.a85decode(brut))
+        except Exception:
+            continue
+        # Les caractères accentués sont écrits en octal (\351 = é) : on les relit en Windows-1252.
+        flux = re.sub(rb"\\([0-7]{3})", lambda octal: bytes([int(octal.group(1), 8)]), flux)
+        flux = flux.replace(rb"\(", b"(").replace(rb"\)", b")")
+        morceaux.append(flux.decode("cp1252", "replace"))
+    return "\n".join(morceaux)
+
+
 class TestAjoutCreneau:
     def test_creation_accepte_une_heure_et_str_fonctionne(self, admin_client, campaign):
         campaign.published = False
@@ -509,7 +535,7 @@ class TestPages:
         assert "text/csv" in response["Content-Type"]
 
     def test_export_pdf_de_la_grille(self, admin_client, campaign, slots, member):
-        """Le PDF A4 paysage porte le tableau jours × créneaux puis la synthèse par membre."""
+        """Le PDF A4 paysage porte le tableau jours × créneaux, sur une seule page."""
         services.save_availability(member, campaign, slots[0], True, note="")
         response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
         assert response.status_code == 200
@@ -517,8 +543,7 @@ class TestPages:
         assert 'filename="planning-%d.pdf"' % campaign.pk in response["Content-Disposition"]
         body = b"".join(response.streaming_content) if response.streaming else response.content
         assert body.startswith(b"%PDF-")
-        # Deux pages : grille + synthèse par membre
-        assert body.count(b"/Type /Page") >= 2
+        assert pdf_pages(body) == 1
 
     def test_export_pdf_sans_reponse_ne_plante_pas(self, admin_client, campaign, slots):
         response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
@@ -724,7 +749,7 @@ class TestPdfTableau:
         assert response["Content-Type"] == "application/pdf"
         body = b"".join(response.streaming_content) if response.streaming else response.content
         assert body.startswith(b"%PDF-")
-        assert body.count(b"/Type /Page") >= 2
+        assert pdf_pages(body) == 1
 
     def test_export_pdf_sans_creneau(self, admin_client, campaign):
         response = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk)
@@ -732,6 +757,59 @@ class TestPdfTableau:
         assert response.status_code == 200
         body = b"".join(response.streaming_content) if response.streaming else response.content
         assert body.startswith(b"%PDF-")
+
+
+class TestPdfUnePage:
+    """Le PDF tient sur une seule page, sans en-tête ni pied de page, avec des marges fines."""
+
+    def test_marges_fines(self):
+        from reportlab.lib.units import mm
+
+        from plannings import pdf
+
+        assert pdf.MARGIN == 8 * mm
+        assert pdf.CONTENT_WIDTH == pytest.approx(841.89 - 16 * mm, abs=0.01)
+
+    def test_pas_d_en_tete_ni_de_pied_de_page(self, admin_client, campaign, slots, member):
+        services.save_availability(member, campaign, slots[0], True)
+
+        body = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk).content
+        texte = pdf_text(body)
+
+        assert "Planning de la salle" in texte          # le titre du tableau reste
+        assert "généré le" not in texte                 # ni la date de génération…
+        assert "Lycée" not in texte                     # …ni la ligne « MDL — Lycée … »
+        assert "Page 1" not in texte                    # ni la pagination
+        assert "Synthèse" not in texte                  # ni la deuxième page
+        assert "Membre" not in texte                    # ni l'en-tête de la synthèse
+
+    def test_une_campagne_dense_reste_sur_une_page(self, admin_client, year, member_role):
+        """Cinq jours, six heures, vingt membres disponibles partout : le tableau est resserré."""
+        from tests.factories import make_campaign, make_user
+
+        campaign = make_campaign(year, label="Dense", published=True)
+        slots = [Slot.objects.create(campaign=campaign, weekday=day, start_time=time(hour),
+                                     end_time=time(hour + 1), capacity=2, label="Permanence")
+                 for day in range(5) for hour in (8, 10, 12, 14, 15, 16)]
+        membres = [make_user("dense-%d@example.test" % index, role=member_role) for index in range(20)]
+        Availability.objects.bulk_create([
+            Availability(campaign=campaign, member=membre, slot=slot, available=True)
+            for slot in slots for membre in membres])
+
+        body = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk).content
+
+        assert pdf_pages(body) == 1
+        # La case ne liste plus tous les noms : « + N autre(s) » prend le relais.
+        assert re.search(r"\+ \d+ autre\(s\)", pdf_text(body))
+
+    def test_les_noms_restent_lisibles_quand_la_campagne_est_raisonnable(self, admin_client, campaign, slots, member):
+        services.save_availability(member, campaign, slots[0], True)
+
+        body = admin_client.get("/planning/%d/export/?format=pdf" % campaign.pk).content
+
+        assert pdf_pages(body) == 1
+        assert "Camille Test" in pdf_text(body)
+        assert "autre(s)" not in pdf_text(body)
 
 
 class TestMembresSansReponse:

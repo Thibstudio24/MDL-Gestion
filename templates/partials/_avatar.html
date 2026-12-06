@@ -1,0 +1,3 @@
+{% comment %}Photo d'un membre ou ses initiales. Paramètres : member, size (classe CSS),
+grande (1 = photo entière, sinon miniature).{% endcomment %}
+{% load ui %}<span class="avatar{% if size %} {{ size }}{% endif %}">{% if member.photo %}<img src="{% if grande %}{% url 'serve_media' member.photo.name %}{% else %}{% url 'serve_media' member.photo_miniature %}{% endif %}" alt="Photo de {{ member.get_full_name|default:member.email }}">{% else %}{{ member|initials }}{% endif %}</span>

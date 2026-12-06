@@ -370,6 +370,10 @@ def delete(request, pk: int):
     log(request.user, "member.deleted", "members", None,
         "Compte supprimé définitivement, sans traces : %(email)s" % {"email": email},
         level="danger", request=request)
+    if member.photo:
+        # « Sans traces » : le fichier de la photo et sa miniature disparaissent aussi.
+        services.supprimer_miniature(member.photo.name)
+        member.photo.delete(save=False)
     member.delete()
     messages.success(request, _("Compte %(email)s supprimé définitivement.") % {"email": email})
     return redirect("members:members_list")

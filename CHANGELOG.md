@@ -97,6 +97,22 @@ Première version livrée d'un bloc.
 * Page « Textes légaux » : le libellé du bouton de génération passe à la ligne sur téléphone
   (il débordait de l'écran).
 
+### Planning PDF et photos des membres
+* **Le planning PDF tient sur une seule page.** L'en-tête (« MDL — Lycée … », « Planning « … »
+  — généré le … »), le pied de page et la pagination disparaissent ; les marges passent de
+  15–18 mm à 8 mm. La page « Synthèse par membre » est retirée du PDF : le détail par membre
+  reste dans l'export CSV.
+* Le tableau est resserré tant qu'il ne tient pas sur la page : police, interligne et marges
+  des cases d'abord, nombre de noms par case ensuite (« + N autre(s) »). Une campagne très
+  dense peut encore déborder sur une deuxième page plutôt que de devenir illisible.
+* **Photo des membres** : miniature à côté du nom dans la liste des membres (initiales s'il
+  n'y a pas de photo), photo en grand sur la fiche du membre. La miniature est un fichier de
+  160 px créé automatiquement (Pillow, orientation EXIF respectée) : la liste reste légère
+  sur téléphone. Elle est effacée quand la photo est remplacée, anonymisée ou supprimée.
+* La suppression définitive d'un compte efface aussi le fichier de sa photo.
+* `pillow` est déclaré explicitement dans `requirements.txt` (il était déjà installé avec
+  reportlab).
+
 ### Modules métier
 * Documents : catégories, dossiers (2 niveaux), versions (3 conservées), corbeille 30 jours,
   quota avec alertes 80/95 %, verrouillage en lecture, médias servis par une vue privée.
