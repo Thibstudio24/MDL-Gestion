@@ -102,6 +102,7 @@
 <button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer ce créneau ?">Supprimer</button></form></td>{% endif %}
 </tr>{% empty %}<tr><td colspan="{% if editable_slots %}7{% else %}6{% endif %}">{% include "partials/_empty.html" with text="Aucun créneau dans cette campagne." %}</td></tr>{% endfor %}</tbody>
 </table></div></div></div>
+{% if campaign.published %}{% include "partials/_pending_card.html" with pending=stats.pending total=stats.members titre="Qui n'a pas répondu ?" %}{% endif %}
 {% if editable_slots %}
 <div class="card"><div class="card-head"><h3>Ajouter un créneau isolé</h3></div><div class="card-body">
 <form method="post" action="{% url 'plannings:slot_add' campaign.pk %}" class="form-row">{% csrf_token %}

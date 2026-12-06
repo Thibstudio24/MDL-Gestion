@@ -6,6 +6,7 @@
 <div class="page-actions"><form method="get" class="field field-inline"><span class="field-label">Campagne</span>
 <select name="campagne" onchange="this.form.submit()">{% for item in campaigns %}<option value="{{ item.pk }}"{% if campaign.pk == item.pk %} selected{% endif %}>{{ item.label }}</option>{% endfor %}</select></form>
 {% if campaign %}<form method="post" action="{% url 'chores:remind' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'megaphone' 14 %} Relancer</button></form>{% endif %}</div></div>
+{% if campaign and campaign.published %}{% include "partials/_pending_card.html" with pending=progress.missing_members titre="Qui n'a pas répondu ?" %}{% endif %}
 <div class="card"><div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Membre</th><th>Jour</th><th>Tâche</th><th>État</th><th>Photo</th><th>Note</th><th></th></tr></thead>
 <tbody>{% for item in assignments %}<tr>

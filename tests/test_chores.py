@@ -242,3 +242,76 @@ class TestDroitsConsulter:
         assert viewer_client.post("/menage/campagnes/%d/publier/" % chore_campaign.pk).status_code == 403
         assert viewer_client.post("/menage/campagnes/%d/supprimer/" % chore_campaign.pk).status_code == 403
         assert Campaign.objects.filter(pk=chore_campaign.pk).exists()
+
+
+class TestMembresSansReponse:
+    """Voir qui n'a pas rempli la campagne de ménage, et pas seulement combien."""
+
+    @pytest.fixture
+    def deux_membres(self, member, admin, member_role):
+        from tests.factories import make_user
+
+        absent = make_user("sans-menage@example.test", role=member_role, first_name="Lou", last_name="Martin")
+        return [member, admin], absent
+
+    @staticmethod
+    def _repond(campaign, repondants):
+        for repondant in repondants:
+            Response.objects.create(campaign=campaign, member=repondant, choice="accept")
+
+    def test_le_service_donne_les_noms(self, chore_campaign, deux_membres):
+        repondants, absent = deux_membres
+        self._repond(chore_campaign, repondants)
+
+        progress = services.campaign_progress(chore_campaign)
+
+        assert progress["missing"] == 1
+        assert [m.pk for m in progress["missing_members"]] == [absent.pk]
+        assert services.missing_members(chore_campaign) == [absent]
+
+    def test_un_membre_inactif_nest_pas_compte(self, chore_campaign, deux_membres):
+        from tests.factories import make_user
+
+        repondants, _absent = deux_membres
+        self._repond(chore_campaign, repondants)
+        inactif = make_user("inactif-menage@example.test", role=repondants[0].role, status="inactive")
+
+        assert inactif.pk not in [m.pk for m in services.missing_members(chore_campaign)]
+
+    def test_les_campagnes_nomment_les_absents(self, admin_client, chore_campaign, deux_membres):
+        repondants, absent = deux_membres
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
+        self._repond(chore_campaign, repondants)
+
+        page = admin_client.get("/menage/campagnes/").content.decode()
+
+        assert "Voir qui" in page
+        assert "Martin" in page.split("Voir qui")[1].split("</details>")[0]
+
+    def test_la_fiche_de_campagne_nomme_les_absents(self, admin_client, chore_campaign, deux_membres):
+        repondants, absent = deux_membres
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
+        self._repond(chore_campaign, repondants)
+
+        page = admin_client.get("/menage/campagnes/%d/" % chore_campaign.pk).content.decode()
+
+        bloc = page.split("Qui n'a pas répondu ?")[1].split("</div></div>")[0]
+        assert "Martin" in bloc and "Camille Test" not in bloc
+
+    def test_le_suivi_nomme_les_absents(self, admin_client, chore_campaign, deux_membres):
+        repondants, absent = deux_membres
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
+        self._repond(chore_campaign, repondants)
+
+        page = admin_client.get("/menage/admin/suivi/").content.decode()
+
+        bloc = page.split("Qui n'a pas répondu ?")[1].split("</div></div>")[0]
+        assert "Martin" in bloc and "Camille Test" not in bloc
+
+    def test_une_campagne_brouillon_nannonce_pas_de_sans_reponse(self, admin_client, chore_campaign, member):
+        page = admin_client.get("/menage/campagnes/%d/" % chore_campaign.pk).content.decode()
+
+        assert "Qui n'a pas répondu ?" not in page

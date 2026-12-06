@@ -18,20 +18,24 @@
     <option value="anonymized"{% if params.status == "anonymized" %} selected{% endif %}>Anonymisés</option></select></label>
   <label class="checkbox-line"><input type="checkbox" name="sans_a2f" value="1"{% if params.sans_a2f %} checked{% endif %}><span>Sans A2F</span></label>
   <label class="checkbox-line"><input type="checkbox" name="inactifs" value="1"{% if params.inactifs %} checked{% endif %}><span>Inactifs depuis 12 mois</span></label>
+  {% if charte_active %}<label class="checkbox-line"><input type="checkbox" name="charte" value="non"{% if params.charte %} checked{% endif %}><span>Charte non acceptée</span></label>{% endif %}
   <div class="filters-actions"><button type="submit" class="btn btn-ghost btn-sm">{% icon 'filter' 14 %} Filtrer</button><a class="btn btn-ghost btn-sm" href="/membres/">Réinitialiser</a></div>
 </form>
 {% if invitations %}<div class="alert alert-info"><span>{% icon 'info' 18 %}</span><div><strong>{{ invitations|length }} invitation(s) en attente.</strong>
 {% for invitation in invitations %}{{ invitation.user.get_full_name|default:invitation.user.email }} (code {{ invitation.code }}){% if not forloop.last %} · {% endif %}{% endfor %}</div></div>{% endif %}
 <div class="card"><div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Nom</th><th>Fonction</th><th>Rôle</th><th>Statut</th><th>A2F</th><th>Dernière activité</th><th></th></tr></thead>
+<thead><tr><th>Nom</th><th>Fonction</th><th>Rôle</th><th>Statut</th><th>A2F</th>{% if charte_active %}<th>Charte</th>{% endif %}<th>Dernière activité</th><th></th></tr></thead>
 <tbody>{% for member in page_obj %}
-<tr><td><a href="/membres/{{ member.pk }}/"><strong>{{ member.get_full_name|default:member.email }}</strong></a><br><span class="small muted">{{ member.email }}</span></td>
+<tr><td><div class="member-cell">{% include "partials/_avatar.html" with member=member size="avatar-md" %}
+<div class="member-cell-text"><a href="/membres/{{ member.pk }}/"><strong>{{ member.get_full_name|default:member.email }}</strong></a>
+<span class="small muted">{{ member.email }}</span></div></div></td>
 <td>{{ member.display_function|default:"—" }}</td><td>{{ member.role.name|default:"—" }}</td>
 <td>{% status_badge member.status member.get_status_display %}{% if member.is_boarder %} <span class="badge badge-info">interne</span>{% endif %}</td>
 <td>{% if member.two_factor_on %}{% status_badge "validated" "oui" %}{% else %}{% status_badge "inactive" "non" %}{% endif %}</td>
+{% if charte_active %}<td>{% if member.charte_a_jour %}{% status_badge "validated" "à jour" %}{% else %}{% status_badge "failed" "à accepter" %}{% endif %}</td>{% endif %}
 <td>{{ member.last_seen|date_fr:"%d/%m/%Y"|default:"jamais" }}</td>
 <td class="right"><a class="btn btn-ghost btn-sm" href="/membres/{{ member.pk }}/">Fiche</a></td></tr>
-{% empty %}<tr><td colspan="7">{% include "partials/_empty.html" with text="Aucun membre ne correspond à ces filtres. Aucun compte de démonstration n'est créé : invitez le bureau." %}</td></tr>{% endfor %}</tbody>
+{% empty %}<tr><td colspan="{% if charte_active %}8{% else %}7{% endif %}">{% include "partials/_empty.html" with text="Aucun membre ne correspond à ces filtres. Aucun compte de démonstration n'est créé : invitez le bureau." %}</td></tr>{% endfor %}</tbody>
 </table></div></div><div class="card-foot">{% pagination page_obj %}</div></div>
 
 <dialog class="modal" id="invite">

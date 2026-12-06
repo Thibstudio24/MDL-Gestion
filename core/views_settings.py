@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
+from accounts.models import User
 from audit import services as audit
 from core import permissions, services, theme
 from core.decorators import administrator_required, module_required, reauth_required
@@ -800,7 +801,30 @@ def texts(request):
     return render(request, "core/settings/texts.html", {
         "documents": documents, "page_title": "Textes légaux", "tab": "brand", "tabs": _tabs("brand"),
         "previews": {doc.slug: render_markdown(doc.body)[:400] for doc in documents},
+        "suivi": _suivi_acceptation(documents),
     })
+
+
+def _suivi_acceptation(documents) -> list[dict]:
+    """Qui n'a pas encore accepté la version courante d'un texte à acceptation obligatoire."""
+    from accounts.models import LegalAcceptance
+    from accounts.services import membres_sans_acceptation
+
+    suivi = []
+    for document in documents:
+        if not (document.requires_acceptance and document.published):
+            continue
+        manquants = list(membres_sans_acceptation(document).select_related("role"))
+        dernieres: dict[int, LegalAcceptance] = {}
+        for item in (LegalAcceptance.objects.filter(document=document, user_id__in=[m.pk for m in manquants])
+                     .order_by("user_id", "-version", "-accepted_at")):
+            dernieres.setdefault(item.user_id, item)
+        membres = User.objects.filter(status="active").count()
+        suivi.append({
+            "document": document, "membres": membres, "acceptes": membres - len(manquants),
+            "manquants": [{"membre": membre, "derniere": dernieres.get(membre.pk)} for membre in manquants],
+        })
+    return suivi
 
 
 @administrator_required

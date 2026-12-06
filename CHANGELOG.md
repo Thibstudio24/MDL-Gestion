@@ -74,6 +74,45 @@ Première version livrée d'un bloc.
 * Réglages → Sauvegarde : « Zone dangereuse » — réinitialisation complète du site à l'état
   neuf (admin ré-authentifié, confirmation tapée), retour à l'assistant d'installation.
 
+### Suivi des réponses et charte obligatoire
+* **Qui n'a pas rempli le planning de la salle ?** `campaign_stats` renvoie désormais la liste
+  des membres actifs sans réponse (`pending`), et non plus seulement un compte. La liste des
+  campagnes affiche « N sans réponse » (noms dépliables), la fiche de campagne et la page
+  *Couverture* une carte « Qui n'a pas répondu ? ». Le rappel vise exactement ces membres.
+* **Qui n'a pas rempli le planning de ménage ?** `campaign_progress` renvoie la liste des membres
+  sans réponse (`missing_members`) : noms dépliables dans la colonne « Sans réponse » de la liste
+  des campagnes, carte « Qui n'a pas répondu ? » sur la fiche de campagne et sur le suivi.
+* **Charte obligatoire.** Tant que la version courante de la charte n'est pas acceptée, le membre
+  voit au milieu de l'écran une fenêtre non fermable — « Vous devez accepter la charte pour
+  continuer » — avec le texte intégral, une case à cocher et le bouton « J'accepte la charte ».
+  Le blocage est côté serveur (`CharteGateMiddleware`) : aucune page du site n'est rendue, les
+  requêtes de données sont refusées (403), seule la déconnexion reste possible. L'acceptation est
+  horodatée (version + IP) et journalisée (`legal.accepted`). Publier une nouvelle version du
+  texte redemande l'acceptation à tous les membres, administrateurs compris. L'écran « Bienvenue »
+  ne porte plus la case de charte : la fenêtre la remplace.
+* **Qui n'a pas accepté la charte ?** Réglages → Textes légaux nomme les membres actifs sans
+  acceptation de la version courante, avec leur dernière acceptation. Membres propose le filtre
+  « Charte non acceptée », une colonne « Charte » (à jour / à accepter) et la même information
+  dans l'export CSV ; l'alerte du tableau de bord pointe sur ce filtre.
+* Page « Textes légaux » : le libellé du bouton de génération passe à la ligne sur téléphone
+  (il débordait de l'écran).
+
+### Planning PDF et photos des membres
+* **Le planning PDF tient sur une seule page.** L'en-tête (« MDL — Lycée … », « Planning « … »
+  — généré le … »), le pied de page et la pagination disparaissent ; les marges passent de
+  15–18 mm à 8 mm. La page « Synthèse par membre » est retirée du PDF : le détail par membre
+  reste dans l'export CSV.
+* Le tableau est resserré tant qu'il ne tient pas sur la page : police, interligne et marges
+  des cases d'abord, nombre de noms par case ensuite (« + N autre(s) »). Une campagne très
+  dense peut encore déborder sur une deuxième page plutôt que de devenir illisible.
+* **Photo des membres** : miniature à côté du nom dans la liste des membres (initiales s'il
+  n'y a pas de photo), photo en grand sur la fiche du membre. La miniature est un fichier de
+  160 px créé automatiquement (Pillow, orientation EXIF respectée) : la liste reste légère
+  sur téléphone. Elle est effacée quand la photo est remplacée, anonymisée ou supprimée.
+* La suppression définitive d'un compte efface aussi le fichier de sa photo.
+* `pillow` est déclaré explicitement dans `requirements.txt` (il était déjà installé avec
+  reportlab).
+
 ### Modules métier
 * Documents : catégories, dossiers (2 niveaux), versions (3 conservées), corbeille 30 jours,
   quota avec alertes 80/95 %, verrouillage en lecture, médias servis par une vue privée.

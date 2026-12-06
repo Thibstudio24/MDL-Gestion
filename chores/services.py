@@ -10,16 +10,24 @@ from audit import services as audit
 from notifications import services as notifications
 
 
+def missing_members(campaign) -> list:
+    """Membres actifs qui n'ont pas encore répondu à la campagne (les noms, pas un compte)."""
+    from accounts.models import User
+    from chores.models import Response
+
+    responded = Response.objects.filter(campaign=campaign).values_list("member_id", flat=True)
+    return list(User.objects.filter(status="active").exclude(pk__in=responded)
+                .order_by("last_name", "first_name"))
+
+
 def campaign_progress(campaign) -> dict[str, Any]:
     """Avancement d'une campagne : faites, à valider, en retard, membres sans réponse."""
-    from accounts.models import User
     from chores.models import Assignment, Response
 
     assignments = Assignment.objects.filter(campaign=campaign)
     responded = set(Response.objects.filter(campaign=campaign).values_list("member_id", flat=True))
     assigned = set(assignments.values_list("member_id", flat=True))
-    members = User.objects.filter(status="active")
-    missing = members.exclude(pk__in=responded).count()
+    missing = missing_members(campaign)
     late = 0
     today = timezone.localdate()
     for item in assignments:
@@ -32,7 +40,8 @@ def campaign_progress(campaign) -> dict[str, Any]:
         "todo": assignments.filter(status="todo").count(),
         "redo": assignments.filter(status="redo").count(),
         "late": late,
-        "missing": missing,
+        "missing": len(missing),
+        "missing_members": missing,
         "assigned": len(assigned),
         "responded": len(responded),
         "pct": int(round(assignments.filter(status="validated").count() * 100 / assignments.count()))

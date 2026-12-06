@@ -25,7 +25,6 @@ from accounts.forms import (
 from accounts.models import Invitation, User
 from audit.services import log
 from core.decorators import mark_reauthenticated
-from core.models import LegalDocument
 
 RESET_SALT = "mdl-password-reset"
 RESET_MAX_AGE = 3 * 3600
@@ -67,7 +66,7 @@ def login_view(request):
                                    pwa=request.headers.get("sec-fetch-mode") == "cors")
             if user.two_factor_overdue:
                 return redirect("auth:twofa_setup")
-            if user.must_change_password or user.must_accept_charte or not user.email_choice_made:
+            if user.must_change_password or not user.email_choice_made:
                 return redirect("auth:welcome")
             return redirect(user.home_url())
     return render(request, "accounts/login.html", {
@@ -160,22 +159,50 @@ def welcome(request):
     if not request.user.is_authenticated:
         return redirect("auth:login")
     user = request.user
-    charte = LegalDocument.objects.filter(kind="charte", requires_acceptance=True, published=True).first()
-    form = WelcomeForm(request.POST or None, charte_required=bool(charte))
+    # La charte ne se valide plus ici : la fenêtre bloquante (CharteGateMiddleware)
+    # s'en charge avant que cette page ne soit atteinte.
+    form = WelcomeForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         prefs = dict(user.prefs or {})
         prefs["receive_personal_email"] = bool(form.cleaned_data["receive_personal_email"])
         prefs["email_choice_made"] = True
         user.prefs = prefs
-        if charte and form.cleaned_data.get("accept_charte"):
-            user.must_accept_charte = False
-            services.record_legal_acceptance(user, "charte", request=request)
-        user.save(update_fields=["prefs", "must_accept_charte", "updated_at"])
+        user.save(update_fields=["prefs", "updated_at"])
         messages.success(request, _("Réglages enregistrés. Bienvenue !"))
         return redirect(user.home_url())
     return render(request, "accounts/welcome.html", {
-        "form": form, "charte": charte, "page_title": "Bienvenue",
+        "form": form, "page_title": "Bienvenue",
     })
+
+
+def _safe_next(request) -> str:
+    """Cible de retour après acceptation : paramètre « next » vérifié, sinon l'accueil du rôle."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    cible = request.POST.get("next") or ""
+    interdites = {reverse("auth:charte_accept"), reverse("logout")}
+    if (cible and cible not in interdites
+            and url_has_allowed_host_and_scheme(cible, allowed_hosts={request.get_host()},
+                                                require_https=request.is_secure())):
+        return cible
+    return request.user.home_url()
+
+
+@login_required
+@require_POST
+def charte_accept(request):
+    """Acceptation depuis la fenêtre bloquante : enregistre la version courante de la charte."""
+    document = services.charte_requise()
+    if document is None:
+        return redirect(_safe_next(request))
+    if request.POST.get("accept") != "on":
+        return render(request, "accounts/charte_gate.html", services.contexte_charte(
+            request, document, next_url=_safe_next(request),
+            erreur=_("Cochez la case « J'accepte la charte » pour continuer."),
+        ), status=403)
+    services.accepter_charte(request.user, request=request)
+    messages.success(request, _("Charte acceptée. Merci !"))
+    return redirect(_safe_next(request))
 
 
 def logout_view(request):
@@ -301,8 +328,8 @@ def _invitation_flow(request, invitation, invalid_code: str = ""):
         }, status=410)
 
     user = invitation.user
-    charte = LegalDocument.objects.filter(kind="charte", requires_acceptance=True, published=True).first()
-    if charte and not user.legal_acceptances.filter(document=charte).exists():
+    charte = services.charte_requise()
+    if charte and not user.legal_acceptances.filter(document=charte, version=charte.version).exists():
         user.must_accept_charte = True
     form = PasswordResetForm(request.POST or None)
     accept = request.POST.get("accept_charte") == "on" if request.method == "POST" else False

@@ -72,7 +72,29 @@ class InvitationForm(forms.Form):
         return email
 
 
-class MemberForm(forms.ModelForm):
+class PhotoMixin:
+    """Photo de profil : la miniature est créée à l'enregistrement, l'ancienne est effacée."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Le nom de la photo en base : la validation du formulaire le remplace déjà sur l'instance.
+        self.photo_avant = self.instance.photo.name if self.instance.pk else ""
+
+    def save(self, commit=True):
+        from accounts import services
+
+        instance = super().save(commit=False)
+        if self.photo_avant and self.photo_avant != instance.photo.name:
+            services.supprimer_miniature(self.photo_avant)
+        if commit:
+            instance.save()
+            self.save_m2m()
+            if instance.photo:
+                services.miniature(instance.photo.name)
+        return instance
+
+
+class MemberForm(PhotoMixin, forms.ModelForm):
     class Meta:
         model = User
         fields = ["first_name", "last_name", "email", "display_function", "phone", "gender",
@@ -106,7 +128,7 @@ class MemberForm(forms.ModelForm):
         return data
 
 
-class ProfileForm(forms.ModelForm):
+class ProfileForm(PhotoMixin, forms.ModelForm):
     class Meta:
         model = User
         fields = ["first_name", "last_name", "display_function", "phone", "gender", "photo"]
@@ -155,21 +177,11 @@ class TwoFactorEnableForm(forms.Form):
 
 
 class WelcomeForm(forms.Form):
+    """Réglages de première connexion. La charte est validée à part (fenêtre bloquante)."""
+
     receive_personal_email = forms.BooleanField(
         label="Recevoir les messages de l'association sur ma boîte e-mail", required=False
     )
-    accept_charte = forms.BooleanField(label="J'accepte la charte", required=False)
-
-    def __init__(self, *args, charte_required: bool = False, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.charte_required = charte_required
-        self.fields["accept_charte"].required = charte_required
-
-    def clean_accept_charte(self):
-        value = self.cleaned_data.get("accept_charte")
-        if self.charte_required and not value:
-            raise forms.ValidationError(_("L'acceptation de la charte est obligatoire."))
-        return value
 
 
 class RoleForm(forms.ModelForm):

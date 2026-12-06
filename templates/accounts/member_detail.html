@@ -2,9 +2,10 @@
 {% load ui %}
 {% block content %}
 <div class="page-head">
+  <div class="member-head">{% include "partials/_avatar.html" with member=member size="avatar-lg" grande=1 %}
   <div><h2 class="page-heading">{{ member.get_full_name|default:member.email }}</h2>
   <p class="page-help">{{ member.display_function|default:"Membre" }} · {{ member.role.name|default:"sans rôle" }} ·
-  {% status_badge member.status member.get_status_display %} {% if member.is_boarder %}<span class="badge badge-info">interne</span>{% else %}<span class="badge badge-muted">externe</span>{% endif %}</p></div>
+  {% status_badge member.status member.get_status_display %} {% if member.is_boarder %}<span class="badge badge-info">interne</span>{% else %}<span class="badge badge-muted">externe</span>{% endif %}</p></div></div>
   <div class="page-actions">
     {% if can_edit %}<a class="btn btn-ghost btn-sm" href="/membres/{{ member.pk }}/modifier/">{% icon 'edit' 14 %} Modifier</a>{% endif %}
     <a class="btn btn-ghost btn-sm" href="/membres/">Retour à la liste</a>

@@ -135,6 +135,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "core.middleware.RequireLoginMiddleware",
     "core.middleware.VerrouCentraleMiddleware",
+    "core.middleware.CharteGateMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "core.middleware.SecurityHeadersMiddleware",
     "core.middleware.AuditContextMiddleware",

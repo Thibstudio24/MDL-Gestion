@@ -579,3 +579,23 @@
     initBell();
   }
 })();
+
+/* ------------------------------------------- acceptation obligatoire de la charte */
+(function () {
+  'use strict';
+  var gate = document.querySelector('[data-charte-gate]');
+  if (!gate) { return; }
+  var form = gate.querySelector('[data-charte-form]');
+  var box = form && form.querySelector('input[name="accept"]');
+  var error = gate.querySelector('[data-charte-error]');
+  var card = gate.querySelector('.charte-gate-card');
+  if (card) { card.focus(); }
+  if (!form || !box) { return; }
+  form.addEventListener('submit', function (event) {
+    if (!box.checked) {
+      event.preventDefault();
+      if (error) { error.hidden = false; }
+      box.focus();
+    }
+  });
+})();

@@ -86,6 +86,16 @@ def generate_slots(campaign, *, weekdays, start, end, pas, capacity, label, paus
     return {"crees": creates, "ignores": ignores, "trous": holes, "total": len(creates)}
 
 
+def pending_members(campaign) -> list:
+    """Membres actifs qui n'ont pas encore répondu à la campagne (les noms, pas un compte)."""
+    from accounts.models import User
+    from plannings.models import Availability
+
+    answered = Availability.objects.filter(campaign=campaign).values_list("member_id", flat=True)
+    return list(User.objects.filter(status="active").exclude(pk__in=answered)
+                .order_by("last_name", "first_name"))
+
+
 def campaign_stats(campaign) -> dict[str, Any]:
     """Taux de réponse (membres ayant répondu), créneaux découverts, répartition par créneau."""
     from accounts.models import User
@@ -97,6 +107,7 @@ def campaign_stats(campaign) -> dict[str, Any]:
     boarder_count = members.filter(is_boarder=True).count()
     answers = list(Availability.objects.filter(campaign=campaign).select_related("member"))
     answered_members = {item.member_id for item in answers if item.member.status == "active"}
+    pending = pending_members(campaign)
     per_slot: dict[int, list] = {}
     for item in answers:
         per_slot.setdefault(item.slot_id, []).append(item)
@@ -122,7 +133,8 @@ def campaign_stats(campaign) -> dict[str, Any]:
         "expected": expected, "answered": answered, "available": available,
         "missing": max(expected - answered, 0),
         "answered_members": len(answered_members),
-        "pending_members": max(member_count - len(answered_members), 0),
+        "pending_members": len(pending),
+        "pending": pending,
         "reponse_pct": min(100, int(round(len(answered_members) * 100 / member_count))) if member_count else 0,
         "gaps": gaps, "coverage": coverage,
     }
@@ -226,11 +238,7 @@ def close_campaign(campaign, actor) -> None:
 
 def send_reminder(campaign, actor=None) -> int:
     """Rappel unique aux membres qui n'ont pas répondu."""
-    from accounts.models import User
-    from plannings.models import Availability
-
-    answered = set(Availability.objects.filter(campaign=campaign).values_list("member_id", flat=True))
-    pending = list(User.objects.filter(status="active").exclude(pk__in=answered))
+    pending = pending_members(campaign)
     if not pending:
         return 0
     notifications.notify_many(pending, "campaign_deadline", "Planning : il manque votre réponse",

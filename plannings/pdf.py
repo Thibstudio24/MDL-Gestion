@@ -1,16 +1,19 @@
 """Export PDF du planning de la salle (reportlab, aucune dépendance système).
 
-Deux pages A4 paysage :
+**Une seule page A4 paysage**, sans en-tête ni pied de page et avec des marges
+fines : c'est la feuille qu'on imprime et qu'on affiche sur la porte du foyer.
+Les jours en colonnes, les créneaux en lignes, et dans chaque case les membres
+disponibles. La couleur de la case donne l'état du créneau : vert quand tous les
+gérants requis sont là, jaune quand il y a au moins un gérant mais pas tous
+(créneau qui en demande au moins deux), rouge quand il n'y a personne.
 
-1. **Tableau du planning** — ce qu'on imprime et qu'on affiche sur la porte du
-   foyer : les jours en colonnes, les créneaux en lignes, et dans chaque case les
-   membres disponibles. La couleur de la case donne l'état du créneau : vert quand
-   tous les gérants requis sont là, jaune quand il y a au moins un gérant mais pas
-   tous (créneau qui en demande au moins deux), rouge quand il n'y a personne.
-2. **Synthèse par membre** — qui a répondu quoi, pour préparer les relances.
+Pour tenir sur cette page, le tableau est resserré tant qu'il le faut : police,
+interligne et marges des cases d'abord, nombre de noms par case ensuite. Si rien
+n'y suffit (campagne très dense), il se prolonge sur une deuxième page plutôt que
+de devenir illisible.
 
-Mêmes couleurs et mêmes marges que les autres exports PDF de l'application ;
-dates en ``d/m/Y`` et heures en ``H:M``, comme partout ailleurs.
+Mêmes couleurs que les autres exports PDF de l'application ; dates en ``d/m/Y``
+et heures en ``H:M``, comme partout ailleurs.
 """
 from __future__ import annotations
 
@@ -18,18 +21,16 @@ import io
 from xml.sax.saxutils import escape
 
 from django.http import HttpResponse
-from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from core.export import brand_lines
 from plannings import services
 
 HEADER_BG = colors.HexColor("#33556E")
-ZEBRA = colors.HexColor("#F4F6F8")
 GRID = colors.HexColor("#D3DBE3")
 MUTED = colors.HexColor("#5A6570")
 INK = colors.HexColor("#1D2732")
@@ -53,16 +54,21 @@ STATE_HELP = {
     "rouge": "personne n'est disponible",
 }
 
-#: Largeurs en points ; A4 paysage (841,89 pt) moins 30 mm de marges ≈ 757 pt.
-CONTENT_WIDTH = landscape(A4)[0] - 30 * mm
+#: Marges fines : la feuille est faite pour être affichée, pas pour être reliée.
+MARGIN = 8 * mm
+#: Largeurs en points ; A4 paysage (841,89 pt) moins 16 mm de marges ≈ 797 pt.
+CONTENT_WIDTH = landscape(A4)[0] - 2 * MARGIN
 HOUR_WIDTH = 78
 DAY_WIDTH_MAX = 200
-MEMBER_WIDTHS = [230, 90, 90, 297]
-
-MEMBER_HEADERS = ["Membre", "Disponibles", "Indisponibles", "Créneaux concernés"]
 
 #: Au-delà, la case ne liste plus les noms un par un : la ligne ne tiendrait plus sur la page.
 MAX_NAMES = 12
+
+#: Essais successifs pour tenir sur une page : (échelle des polices, noms par case au plus).
+FIT_STEPS = [
+    (1.0, 12), (0.95, 12), (0.9, 12), (0.9, 8), (0.85, 8),
+    (0.8, 8), (0.8, 6), (0.75, 6), (0.7, 6), (0.7, 4),
+]
 
 
 def cell_state(managers: int, capacity: int) -> str:
@@ -116,15 +122,16 @@ def planning_table(campaign) -> dict:
     }
 
 
-def _styles() -> dict:
+def _styles(scale: float = 1.0) -> dict:
+    """Styles des cellules ; ``scale`` resserre police et interligne pour tenir sur la page."""
     base = getSampleStyleSheet()["Normal"]
     return {
-        "hour": ParagraphStyle("hour", parent=base, fontName="Helvetica-Bold", fontSize=8.5, leading=10,
-                               textColor=INK),
-        "count": {state: ParagraphStyle("count-" + state, parent=base, fontSize=7, leading=8.5,
+        "hour": ParagraphStyle("hour", parent=base, fontName="Helvetica-Bold", fontSize=8.5 * scale,
+                               leading=10 * scale, textColor=INK),
+        "count": {state: ParagraphStyle("count-" + state, parent=base, fontSize=7 * scale, leading=8.5 * scale,
                                         textColor=STATE_INK[state]) for state in STATE_BG},
-        "names": ParagraphStyle("names", parent=base, fontSize=7.5, leading=9, textColor=INK),
-        "legend": ParagraphStyle("legend", parent=base, fontSize=7.5, leading=9, textColor=INK),
+        "names": ParagraphStyle("names", parent=base, fontSize=7.5 * scale, leading=9 * scale, textColor=INK),
+        "legend": ParagraphStyle("legend", parent=base, fontSize=7.5 * scale, leading=9 * scale, textColor=INK),
     }
 
 
@@ -136,7 +143,7 @@ def _hour_flow(row: dict, styles: dict) -> Paragraph:
     return Paragraph(text, styles["hour"])
 
 
-def _cell_flow(cell: dict | None, styles: dict) -> list | str:
+def _cell_flow(cell: dict | None, styles: dict, max_names: int = MAX_NAMES) -> list | str:
     """Une case : « disponibles/requis » (avec l'intitulé), puis les noms des membres."""
     if cell is None:
         return ""  # pas de créneau ce jour-là : case neutre, sans texte
@@ -144,27 +151,28 @@ def _cell_flow(cell: dict | None, styles: dict) -> list | str:
     if cell["slot"].label:
         head += " · <i>%s</i>" % escape(cell["slot"].label)
     names = [escape(member.get_full_name() or member.email) for member in cell["members"]]
-    if len(names) > MAX_NAMES:
-        names = names[:MAX_NAMES] + ["+ %d autre(s)" % (len(names) - MAX_NAMES)]
+    if len(names) > max_names:
+        names = names[:max_names] + ["+ %d autre(s)" % (len(names) - max_names)]
     body = "<br/>".join(names) if names else "—"
     return [Paragraph(head, styles["count"][cell["state"]]), Paragraph(body, styles["names"])]
 
 
-def _planning_style(data: dict) -> list:
+def _planning_style(data: dict, scale: float = 1.0) -> list:
     """Commandes de style du tableau : en-tête, quadrillage et couleur de fond de chaque case."""
+    padding = 4 * scale
     style = [
         ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 8.5),
+        ("FONTSIZE", (0, 0), (-1, 0), 8.5 * scale),
         ("ALIGN", (0, 0), (-1, 0), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("GRID", (0, 0), (-1, -1), 0.25, GRID),
         ("BOX", (0, 0), (-1, -1), 0.6, GRID),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), padding),
+        ("RIGHTPADDING", (0, 0), (-1, -1), padding),
+        ("TOPPADDING", (0, 0), (-1, -1), padding),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), padding),
         ("BACKGROUND", (0, 1), (0, -1), colors.white),
     ]
     for row_index, row in enumerate(data["rows"], start=1):
@@ -174,10 +182,10 @@ def _planning_style(data: dict) -> list:
     return style
 
 
-def _planning_section(campaign) -> Table:
-    """Page 1 : le tableau jours × créneaux, chaque case colorée selon sa couverture."""
+def _planning_section(campaign, scale: float = 1.0, max_names: int = MAX_NAMES) -> Table:
+    """Le tableau jours × créneaux, chaque case colorée selon sa couverture."""
     data = planning_table(campaign)
-    styles = _styles()
+    styles = _styles(scale)
     if not data["rows"]:
         vide = Table([[Paragraph("Aucun créneau dans cette campagne", styles["names"])]],
                      colWidths=[HOUR_WIDTH * 3], hAlign="CENTER")
@@ -187,16 +195,16 @@ def _planning_section(campaign) -> Table:
         return vide
     rows = [["Horaire"] + [day["label"].capitalize() for day in data["days"]]]
     for row in data["rows"]:
-        rows.append([_hour_flow(row, styles)] + [_cell_flow(cell, styles) for cell in row["cells"]])
+        rows.append([_hour_flow(row, styles)] + [_cell_flow(cell, styles, max_names) for cell in row["cells"]])
     day_width = min(DAY_WIDTH_MAX, (CONTENT_WIDTH - HOUR_WIDTH) / max(len(data["days"]), 1))
     table = Table(rows, colWidths=[HOUR_WIDTH] + [day_width] * len(data["days"]), repeatRows=1, hAlign="CENTER")
-    table.setStyle(TableStyle(_planning_style(data)))
+    table.setStyle(TableStyle(_planning_style(data, scale)))
     return table
 
 
-def _legend() -> Table:
+def _legend(scale: float = 1.0) -> Table:
     """Légende : un carré de la couleur de chaque état, avec son explication."""
-    styles = _styles()
+    styles = _styles(scale)
     cells, widths, style = [], [], [
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 3),
@@ -215,79 +223,17 @@ def _legend() -> Table:
     return table
 
 
-def _table_style() -> list:
-    return [
-        ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]),
-        ("GRID", (0, 0), (-1, -1), 0.25, GRID),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]
-
-
-def _member_section(campaign) -> list:
-    """Page 2 : qui a répondu quoi, et sur quels créneaux."""
-    from plannings.models import Availability, Slot
-
-    restricted = {slot.pk for slot in Slot.objects.filter(campaign=campaign) if slot.reserved_for_boarders}
-    answers = (Availability.objects.filter(campaign=campaign)
-               .select_related("member", "slot").order_by("member__last_name", "member__first_name"))
-    per_member: dict[int, dict] = {}
-    for item in answers:
-        if item.slot_id in restricted and not item.member.is_boarder:
-            continue
-        bucket = per_member.setdefault(item.member_id, {
-            "member": item.member, "available": 0, "unavailable": 0, "slots": []})
-        bucket["available" if item.available else "unavailable"] += 1
-        if item.available:
-            bucket["slots"].append(str(item.slot))
-    rows = [MEMBER_HEADERS]
-    for bucket in per_member.values():
-        rows.append([
-            bucket["member"].get_full_name() or bucket["member"].email,
-            str(bucket["available"]),
-            str(bucket["unavailable"]),
-            "; ".join(bucket["slots"]) or "—",
-        ])
-    if len(rows) == 1:
-        rows.append(["Aucune réponse enregistrée", "—", "—", "—"])
-    return rows
-
-
-def campaign_pdf(campaign) -> HttpResponse:
-    """Le PDF complet d'une campagne : tableau à afficher puis synthèse par membre."""
+def _build(campaign, scale: float, max_names: int) -> tuple[bytes, int]:
+    """Le document pour une échelle donnée, et son nombre de pages."""
     buffer = io.BytesIO()
-    nom, full = brand_lines()
+    nom, _full = brand_lines()
     stats = services.campaign_stats(campaign)
-    generated = timezone.localtime().strftime("%d/%m/%Y %H:%M")
-    page_width, page_height = landscape(A4)
-
-    def on_page(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 8)
-        canvas.setFillColor(MUTED)
-        # En paysage, la hauteur de page est A4[0] : avec A4[1] l'en-tête tombait hors de la page.
-        canvas.drawString(15 * mm, page_height - 10 * mm, full)
-        canvas.drawRightString(page_width - 15 * mm, page_height - 10 * mm,
-                               "Planning « %s » — généré le %s" % (campaign.label, generated))
-        canvas.drawString(15 * mm, 10 * mm, nom)
-        canvas.drawRightString(page_width - 15 * mm, 10 * mm, "Page %d" % doc.page)
-        canvas.setStrokeColor(GRID)
-        canvas.line(15 * mm, 13 * mm, page_width - 15 * mm, 13 * mm)
-        canvas.restoreState()
-
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=15 * mm, rightMargin=15 * mm,
-                            topMargin=18 * mm, bottomMargin=16 * mm,
+    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=MARGIN, rightMargin=MARGIN,
+                            topMargin=MARGIN, bottomMargin=MARGIN,
                             title="Planning %s" % campaign.label, author=nom)
     styles = getSampleStyleSheet()
-    heading = ParagraphStyle("h", parent=styles["Title"], fontSize=15, spaceAfter=4)
-    sub = ParagraphStyle("s", parent=styles["Normal"], fontSize=9, textColor=MUTED)
+    heading = ParagraphStyle("h", parent=styles["Title"], fontSize=14, spaceAfter=3)
+    sub = ParagraphStyle("s", parent=styles["Normal"], fontSize=8.5, leading=10.5, textColor=MUTED)
 
     story = [
         Paragraph("Planning de la salle — %s" % campaign.label, heading),
@@ -297,30 +243,26 @@ def campaign_pdf(campaign) -> HttpResponse:
                campaign.end_date.strftime("%d/%m/%Y"), stats["reponse_pct"], stats["gaps"]),
             sub,
         ),
-        Spacer(1, 6),
-        # La légende est au-dessus du tableau : elle reste ainsi sur la première page, même
-        # quand le tableau est long et se prolonge sur la suivante.
-        _legend(),
+        Spacer(1, 5),
+        # La légende est au-dessus du tableau : elle reste lisible même quand le tableau est long.
+        _legend(scale),
         Spacer(1, 3),
         Paragraph("Dans chaque case : gérants disponibles / gérants requis, puis les membres disponibles. "
                   "Un créneau « soir · internes » ne compte que les internes.", sub),
-        Spacer(1, 8),
-        _planning_section(campaign),
+        Spacer(1, 6),
+        _planning_section(campaign, scale, max_names),
     ]
+    doc.build(story)
+    return buffer.getvalue(), doc.page
 
-    story.append(PageBreak())
-    story.append(Paragraph("Synthèse par membre", heading))
-    story.append(Paragraph(
-        "%d membre(s) ont répondu sur %d attendu(s). Utilisez cette page pour relancer "
-        "nominativement les absents." % (stats["answered_members"], stats["members"]), sub))
-    story.append(Spacer(1, 8))
-    member_rows = _member_section(campaign)
-    members = Table(member_rows, colWidths=MEMBER_WIDTHS, repeatRows=1)
-    members.setStyle(TableStyle(_table_style()))
-    story.append(members)
 
-    doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
-    buffer.seek(0)
-    response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+def campaign_pdf(campaign) -> HttpResponse:
+    """Le PDF d'une campagne : le tableau du planning, sur une seule page."""
+    payload = b""
+    for scale, max_names in FIT_STEPS:
+        payload, pages = _build(campaign, scale, max_names)
+        if pages <= 1:
+            break
+    response = HttpResponse(payload, content_type="application/pdf")
     response["Content-Disposition"] = 'attachment; filename="planning-%d.pdf"' % campaign.pk
     return response

@@ -1,6 +1,7 @@
 """Membres : invitations, changement de rôle, protection du dernier administrateur."""
 from __future__ import annotations
 
+import pytest
 from django.utils import timezone
 
 from accounts import services
@@ -126,3 +127,142 @@ class TestPagesMembres:
         user = make_user("lecteur-membres@example.test", role=role)
         client.force_login(user)
         assert client.get("/membres/inviter/").status_code == 403
+
+
+class TestPhotoMembre:
+    """Photo de profil : miniature à côté du nom dans la liste, photo entière sur la fiche."""
+
+    @pytest.fixture
+    def photo(self, tmp_path, settings):
+        """Une photo 600 × 400 et un dossier de médias jetable."""
+        from PIL import Image
+
+        settings.MEDIA_ROOT = tmp_path / "media"
+        chemin = tmp_path / "portrait.png"
+        Image.new("RGB", (600, 400), "navy").save(chemin)
+        return chemin
+
+    def _envoyer(self, member, photo, nom="portrait.png"):
+        from django.core.files import File
+
+        with photo.open("rb") as source:
+            member.photo.save(nom, File(source), save=True)
+        return member.photo.name
+
+    def _miniature(self, nom):
+        """Chemin attendu de la miniature : le même dossier, un sous-dossier « miniatures »."""
+        dossier, _, fichier = nom.rpartition("/")
+        return "%s/miniatures/%s" % (dossier, fichier)
+
+    def test_la_miniature_est_creee_a_la_volee(self, member, photo):
+        from django.core.files.storage import default_storage
+        from PIL import Image
+
+        nom = self._envoyer(member, photo)
+
+        assert member.photo_miniature == self._miniature(nom)
+        assert member.photo_miniature.startswith("avatars/")
+        with default_storage.open(member.photo_miniature) as miniature:
+            image = Image.open(miniature)
+            assert max(image.size) == services.MINIATURE_TAILLE
+            assert image.format == "PNG"
+
+    def test_la_miniature_n_est_pas_recréée(self, member, photo):
+        from django.core.files.storage import default_storage
+
+        self._envoyer(member, photo)
+        cible = member.photo_miniature
+        with default_storage.open(cible) as miniature:
+            avant = miniature.read()
+
+        assert member.photo_miniature == cible
+        with default_storage.open(cible) as miniature:
+            assert miniature.read() == avant
+
+    def test_sans_photo_il_n_y_a_pas_de_miniature(self, member):
+        assert member.photo_miniature == ""
+
+    def test_un_fichier_illisible_retombe_sur_la_photo(self, member, tmp_path, settings):
+        from django.core.files.base import ContentFile
+
+        settings.MEDIA_ROOT = tmp_path / "media"
+        member.photo.save("faux.png", ContentFile(b"pas une image"), save=True)
+
+        assert member.photo_miniature == member.photo.name
+
+    def test_la_liste_affiche_la_miniature(self, admin_client, member, photo):
+        nom = self._envoyer(member, photo)
+
+        page = admin_client.get("/membres/").content.decode()
+
+        assert "/fichiers/" + self._miniature(nom) in page
+        assert 'class="avatar avatar-md"' in page
+        assert "Photo de Camille Test" in page
+
+    def test_la_liste_affiche_les_initiales_sans_photo(self, admin_client, member):
+        page = admin_client.get("/membres/").content.decode()
+
+        assert '<span class="avatar avatar-md">CT</span>' in page
+
+    def test_la_fiche_affiche_la_photo_en_grand(self, admin_client, member, photo):
+        nom = self._envoyer(member, photo)
+
+        page = admin_client.get("/membres/%d/" % member.pk).content.decode()
+
+        assert "/fichiers/" + nom in page          # la photo entière, pas la miniature
+        assert "miniatures" not in page
+        assert 'class="avatar avatar-lg"' in page
+
+    def test_la_miniature_est_servie_comme_image(self, admin_client, member, photo):
+        nom = self._envoyer(member, photo)
+        cible = self._miniature(nom)
+        assert admin_client.get("/membres/").status_code == 200   # la liste crée la miniature
+
+        response = admin_client.get("/fichiers/" + cible)
+
+        assert response.status_code == 200
+        assert response["Content-Type"] == "image/png"
+
+    def test_anonymiser_efface_la_photo_et_sa_miniature(self, member, photo):
+        from django.core.files.storage import default_storage
+
+        nom = self._envoyer(member, photo)
+        miniature = member.photo_miniature
+
+        member.anonymize()
+
+        assert not default_storage.exists(nom)
+        assert not default_storage.exists(miniature)
+
+    def test_supprimer_definitivement_efface_la_photo_et_sa_miniature(self, admin_client, member, photo):
+        from django.core.files.storage import default_storage
+
+        nom = self._envoyer(member, photo)
+        miniature = member.photo_miniature
+
+        response = admin_client.post("/membres/%d/supprimer/" % member.pk, {"confirmation": "SUPPRIMER"})
+
+        assert response.status_code == 302
+        assert not default_storage.exists(nom)
+        assert not default_storage.exists(miniature)
+
+    def test_remplacer_la_photo_efface_l_ancienne_miniature(self, admin_client, member, photo, tmp_path):
+        from django.core.files.storage import default_storage
+        from PIL import Image
+
+        ancienne = self._envoyer(member, photo)
+        ancienne_miniature = member.photo_miniature
+        autre = tmp_path / "nouveau.png"
+        Image.new("RGB", (300, 300), "darkred").save(autre)
+
+        with autre.open("rb") as source:
+            response = admin_client.post("/membres/%d/modifier/" % member.pk, {
+                "first_name": member.first_name, "last_name": member.last_name, "email": member.email,
+                "display_function": "", "phone": "", "gender": "", "role": member.role_id,
+                "status": member.status, "photo": source})
+
+        assert response.status_code == 302, response.content[:300]
+        member.refresh_from_db()
+        assert member.photo.name != ancienne
+        assert not default_storage.exists(ancienne_miniature)
+        assert default_storage.exists(member.photo_miniature)

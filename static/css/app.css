@@ -130,6 +130,8 @@ body.sidebar-collapsed .sidebar-head { justify-content: center; }
   overflow: hidden;
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-md { width: 36px; height: 36px; font-size: .82rem; }
+.avatar-lg { width: 120px; height: 120px; font-size: 2.6rem; }
 .profile-text { display: flex; flex-direction: column; min-width: 0; }
 .profile-text strong { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-text small { font-size: .72rem; color: color-mix(in srgb, var(--text) 60%, transparent); }
@@ -190,6 +192,10 @@ body.sidebar-collapsed .sidebar-head { justify-content: center; }
 .page-heading { font-size: 1.25rem; margin: 0; }
 .page-help { margin: 2px 0 0; font-size: .88rem; color: color-mix(in srgb, var(--text) 66%, transparent); max-width: 78ch; }
 .page-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+/* Membres : miniature à côté du nom dans la liste, photo en grand sur la fiche. */
+.member-cell { display: flex; align-items: center; gap: 10px; }
+.member-cell-text { display: flex; flex-direction: column; min-width: 0; }
+.member-head { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .section-title { font-size: .82rem; text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px; color: color-mix(in srgb, var(--text) 62%, transparent); }
 
 /* ------------------------------------------------------------------ tuiles */
@@ -473,6 +479,41 @@ table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
 .modal { border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; max-width: 620px; width: 92%; box-shadow: var(--shadow-lg); background: var(--surface); color: var(--text); }
 .modal::backdrop { background: rgba(15, 20, 26, .45); }
 .modal h3 { margin-top: 0; }
+
+/* ------------------------------------------- acceptation obligatoire de la charte */
+body.has-charte-gate { overflow: hidden; }
+.charte-gate {
+  position: fixed; inset: 0; z-index: 1000; display: flex; padding: 16px; overflow: auto;
+  background: rgba(15, 20, 26, .62);
+}
+.charte-gate-card {
+  margin: auto; width: min(680px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
+  display: flex; flex-direction: column; gap: 12px; padding: 20px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+.charte-gate-card:focus { outline: none; }
+.charte-gate-head { display: flex; align-items: center; gap: 10px; }
+.charte-gate-head h1 { margin: 0; font-size: 1.15rem; }
+.charte-gate-card > p { margin: 0; }
+.charte-gate-text {
+  flex: 1 1 auto; min-height: 110px; overflow: auto; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg, #eef1f4);
+}
+.charte-gate-text > :first-child { margin-top: 0; }
+.charte-gate-text > :last-child { margin-bottom: 0; }
+.charte-gate-form { margin: 0; }
+.charte-gate-form .checkbox-line { margin-bottom: 0; }
+.charte-gate-form .field-error { margin: 6px 0 0; }
+.charte-gate-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.charte-gate-actions form { margin: 0; }
+
+/* --------------------------------------------------------- membres sans réponse */
+.pending-list summary { cursor: pointer; color: var(--primary); font-size: .86rem; }
+.pending-list summary:hover { text-decoration: underline; }
+.pending-names { margin: 6px 0 0; padding-left: 1.1rem; font-size: .9rem; }
+.pending-names li { margin: 2px 0; }
+.pending-cell { text-align: left; margin-top: 2px; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--gap); }
 .twofa-grid { display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: start; }
 .qr svg, .qr img { width: 200px; height: 200px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
@@ -661,6 +702,18 @@ tr.is-unread td { background: color-mix(in srgb, var(--primary) 7%, transparent)
 
   /* Cartes, en-têtes de page, onglets. */
   .card-head { flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+  /* Fiche d'un membre : la photo prend moins de place sur un téléphone. */
+  .avatar-lg { width: 84px; height: 84px; font-size: 1.9rem; }
+  .member-head { gap: 12px; }
+  /* Pied de carte : un libellé de bouton trop long doit pouvoir passer à la ligne. */
+  .card-foot > form { max-width: 100%; }
+  .card-foot .btn { white-space: normal; text-align: left; }
+  /* Fenêtre d'acceptation de la charte : boutons en pleine largeur. */
+  .charte-gate { padding: 10px; }
+  .charte-gate-card { padding: 14px; gap: 10px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+  .charte-gate-head h1 { font-size: 1.05rem; }
+  .charte-gate-actions { flex-direction: column; align-items: stretch; }
+  .charte-gate-actions .btn { width: 100%; justify-content: center; }
   .card-body { padding: 14px; }
   .card-foot { flex-wrap: wrap; padding: 10px 14px; }
   .page-head { gap: 10px; margin-bottom: 12px; }

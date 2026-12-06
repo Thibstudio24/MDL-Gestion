@@ -1,0 +1,42 @@
+{% load ui %}<!doctype html>
+<html lang="fr" data-palette="{{ palette|default:'ardoise' }}" data-mode="{{ mode|default:'light' }}" data-density="{{ density|default:'confort' }}"{% if palette_seed %} data-seed="{{ palette_seed }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="referrer" content="same-origin">
+  <meta name="theme-color" content="{{ asso_couleur|default:'#33556e' }}">
+  <title>{{ page_title|default:'Charte' }} — {{ asso_titre }}</title>
+  <link rel="stylesheet" href="{% static_path 'css/app.css' %}">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+</head>
+<body class="bare has-charte-gate" data-offline-banner="1">
+<div class="charte-gate" data-charte-gate role="alertdialog" aria-modal="true"
+     aria-labelledby="charte-gate-titre" aria-describedby="charte-gate-texte">
+  <div class="charte-gate-card" tabindex="-1">
+    <div class="charte-gate-head">
+      <span class="brand-mark">{{ asso_sigle|slice:":2" }}</span>
+      <h1 id="charte-gate-titre">Vous devez accepter la charte pour continuer</h1>
+    </div>
+    <p id="charte-gate-texte">L'accès à {{ asso_nom }} est bloqué tant que vous n'avez pas accepté
+      la {{ charte.title|lower }} (version {{ charte.version }}). Lisez-la ci-dessous, puis validez.</p>
+    <div class="charte-gate-text rich" tabindex="0" aria-label="Texte de la charte">{{ charte_html }}</div>
+    <form id="charte-gate-form" method="post" action="{% url 'auth:charte_accept' %}" data-charte-form>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="checkbox-line"><input type="checkbox" name="accept" id="charte-accepte">
+        <span>J'ai lu et j'accepte la {{ charte.title|lower }} (version {{ charte.version }}).</span></label>
+      <p class="field-error" data-charte-error{% if not erreur %} hidden{% endif %}>{{ erreur|default:"Cochez la case « J'accepte la charte » pour continuer." }}</p>
+    </form>
+    <div class="charte-gate-actions">
+      <button type="submit" class="btn btn-primary btn-lg" form="charte-gate-form">J'accepte la charte</button>
+      <form method="post" action="{% url 'logout' %}" class="charte-gate-logout">{% csrf_token %}
+        <button type="submit" class="btn btn-ghost">Se déconnecter</button></form>
+    </div>
+  </div>
+</div>
+<script src="{% static_path 'js/app.js' %}" defer></script>
+</body>
+</html>

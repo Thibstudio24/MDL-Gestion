@@ -4,10 +4,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.conf import settings
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render, resolve_url
 from django.urls import Resolver404, resolve
 from django.utils import timezone
+from django.utils.cache import add_never_cache_headers
 
 from core.models import Setting
 
@@ -56,14 +57,6 @@ class RequireLoginMiddleware:
                 if match is None or match.url_name not in {"welcome", "logout", "theme_css", "manifest",
                                                             "service_worker", "offline"}:
                     return redirect("auth:welcome")
-            if getattr(user, "must_accept_charte", False) and path != "/connexion/bienvenue/":
-                try:
-                    match = resolve(path)
-                except Resolver404:
-                    match = None
-                if match is None or match.url_name not in {"welcome", "logout", "theme_css", "manifest",
-                                                            "service_worker", "offline"}:
-                    return redirect("auth:welcome")
             # Le rôle peut imposer l'A2F : l'inscription est demandée dès la
             # première connexion. Tant que le délai court, le membre peut
             # reporter ; passé le délai, l'écran d'activation est obligatoire.
@@ -84,6 +77,51 @@ class RequireLoginMiddleware:
                 user.last_seen = now
                 user._meta.concrete_model.objects.filter(pk=user.pk).update(last_seen=now)
         return self.get_response(request)
+
+
+class CharteGateMiddleware:
+    """Acceptation obligatoire de la charte : fenêtre centrale bloquante tant qu'elle manque.
+
+    Tant que le membre n'a pas accepté la version courante de la charte, le serveur ne
+    rend aucune page du site : il affiche seulement la fenêtre d'acceptation (403) et
+    refuse les requêtes de données. Seuls restent accessibles l'acceptation elle-même,
+    la déconnexion, l'écran de déblocage et les fichiers nécessaires à l'affichage.
+    """
+
+    EXEMPT_NAMES = {"charte_accept", "logout", "deblocage", "theme_css", "manifest",
+                    "service_worker", "offline", "health", "favicon", "robots"}
+    EXEMPT_PREFIXES = ("/static/", "/theme.css", "/manifest.webmanifest", "/service-worker.js",
+                       "/hors-ligne/", "/sante/", "/favicon.ico", "/robots.txt", "/deblocage/")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        user = getattr(request, "user", None)
+        if user is None or not user.is_authenticated:
+            return self.get_response(request)
+        path = request.path
+        if path.startswith(self.EXEMPT_PREFIXES):
+            return self.get_response(request)
+        try:
+            match = resolve(path)
+        except Resolver404:
+            match = None
+        if match is not None and match.url_name in self.EXEMPT_NAMES:
+            return self.get_response(request)
+        from accounts import services
+
+        document = services.charte_a_accepter(user)
+        if document is None:
+            return self.get_response(request)
+        if path.startswith("/api/") or request.headers.get("x-requested-with") == "fetch":
+            return JsonResponse({"error": "charte_requise",
+                                 "detail": "Acceptation de la charte obligatoire."}, status=403)
+        response = render(request, "accounts/charte_gate.html",
+                          services.contexte_charte(request, document, next_url=request.get_full_path()),
+                          status=403)
+        add_never_cache_headers(response)
+        return response
 
 
 class SecurityHeadersMiddleware:

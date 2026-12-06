@@ -261,22 +261,175 @@ def accept_invitation(invitation: Invitation, password: str, *, accept_charte: b
         user.must_accept_charte = bool(user.must_accept_charte and not accept_charte)
     user.save()
     if accept_charte:
-        record_legal_acceptance(user, "charte", request=request)
+        # Seule la charte obligatoire est enregistrée : on n'accepte pas un texte jamais présenté.
+        accepter_charte(user, request=request)
     log(user, "member.updated", "members", user, "Invitation acceptée, compte activé", request=request)
     return True, ""
 
 
 def record_legal_acceptance(user, kind: str, request=None) -> None:
-    from accounts.models import LegalAcceptance
     from core.models import LegalDocument
 
     document = LegalDocument.objects.filter(kind=kind, published=True).first()
     if document is None:
         return
-    LegalAcceptance.objects.get_or_create(
+    _accept(user, document, request)
+
+
+def _accept(user, document, request=None):
+    """Écrit l'acceptation horodatée (version + IP) et la trace dans le journal d'audit."""
+    from accounts.models import LegalAcceptance
+
+    acceptance, created = LegalAcceptance.objects.get_or_create(
         user=user, document=document, version=document.version,
-        defaults={"ip": client_ip(request) if request else None},
+        defaults={"ip": client_ip(request) or None},
     )
+    if created:
+        log(user, "legal.accepted", "members", acceptance,
+            "%s accepté : %s (version %s)" % (document.get_kind_display(), document.title, document.version),
+            request=request)
+    return acceptance
+
+
+# --------------------------------------------------------------------------- #
+# Charte : acceptation obligatoire
+# --------------------------------------------------------------------------- #
+def charte_requise():
+    """Charte publiée dont l'acceptation est obligatoire, ou ``None`` s'il n'y en a pas."""
+    from core.models import LegalDocument
+
+    return LegalDocument.objects.filter(kind="charte", requires_acceptance=True, published=True).first()
+
+
+def acceptation_courante(document):
+    """Sous-requête « ce membre a accepté la version courante de ce texte » (pour ``annotate``)."""
+    from django.db.models import OuterRef
+
+    from accounts.models import LegalAcceptance
+
+    return LegalAcceptance.objects.filter(user=OuterRef("pk"), document=document, version=document.version)
+
+
+def charte_a_accepter(user):
+    """Version courante de la charte que ce membre n'a pas encore acceptée, ou ``None``.
+
+    C'est la seule source de vérité du blocage : le drapeau ``must_accept_charte``
+    n'est qu'un indicateur d'affichage, l'acceptation horodatée fait foi.
+    """
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    document = charte_requise()
+    if document is None:
+        return None
+    from accounts.models import LegalAcceptance
+
+    if LegalAcceptance.objects.filter(user=user, document=document, version=document.version).exists():
+        return None
+    return document
+
+
+def accepter_charte(user, request=None):
+    """Enregistre l'acceptation de la version courante de la charte obligatoire."""
+    document = charte_requise()
+    if document is None:
+        return None
+    acceptance = _accept(user, document, request)
+    if user.must_accept_charte:
+        user.must_accept_charte = False
+        user.save(update_fields=["must_accept_charte", "updated_at"])
+    return acceptance
+
+
+def membres_sans_acceptation(document):
+    """Membres actifs qui n'ont pas accepté la version courante de ce texte (les noms)."""
+    from django.db.models import Exists
+
+    if document is None:
+        return User.objects.none()
+    return (User.objects.filter(status="active")
+            .annotate(charte_a_jour=Exists(acceptation_courante(document)))
+            .filter(charte_a_jour=False)
+            .order_by("last_name", "first_name"))
+
+
+def contexte_charte(request, document, *, erreur: str = "", next_url: str = "") -> dict:
+    """Contexte de la fenêtre bloquante d'acceptation (rendu par le middleware ou la vue)."""
+    from core.rich import render as render_markdown
+
+    return {
+        "charte": document,
+        "charte_html": render_markdown(document.body),
+        "erreur": erreur,
+        "next": next_url,
+        "page_title": "Acceptation de la charte",
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Photo de profil : une miniature pour les listes, la photo entière pour la fiche
+# --------------------------------------------------------------------------- #
+#: Côté de la miniature en pixels : de quoi remplir une vignette de 36 px, même sur écran dense.
+MINIATURE_TAILLE = 160
+#: Au-delà, l'image entière serait chargée en mémoire pour rien : on laisse la photo d'origine.
+MINIATURE_PIXELS_MAX = 40_000_000
+
+
+def chemin_miniature(name: str) -> str:
+    """Chemin de la miniature d'une photo : ``avatars/2026/x.jpg`` → ``avatars/2026/miniatures/x.jpg``."""
+    dossier, _, fichier = name.rpartition("/")
+    return "/".join(part for part in (dossier, "miniatures", fichier) if part)
+
+
+def miniature(name: str) -> str:
+    """Chemin de la miniature d'une photo, créée à la volée si elle n'existe pas encore.
+
+    La photo d'origine est renvoyée si la miniature ne peut pas être produite
+    (image illisible ou géante, stockage indisponible) : l'affichage reste
+    correct, seule la taille du fichier téléchargé en souffre.
+    """
+    import io
+
+    from django.core.files.base import ContentFile
+    from django.core.files.storage import default_storage
+
+    if not name:
+        return ""
+    cible = chemin_miniature(name)
+    if default_storage.exists(cible):
+        return cible
+    try:
+        from PIL import Image, ImageOps
+
+        with default_storage.open(name, "rb") as source:
+            image = Image.open(source)
+            format_image = image.format or "JPEG"
+            if format_image == "JPEG":
+                # Décode l'image à une taille proche de la miniature : une photo de téléphone
+                # ne mobilise pas des dizaines de mégaoctets pour un carré de 160 px.
+                image.draft("RGB", (MINIATURE_TAILLE, MINIATURE_TAILLE))
+            if image.size[0] * image.size[1] > MINIATURE_PIXELS_MAX:
+                raise ValueError("image trop grande pour une miniature")
+            image.load()
+        image = ImageOps.exif_transpose(image)
+        image.thumbnail((MINIATURE_TAILLE, MINIATURE_TAILLE))
+        image.info.pop("exif", None)
+        sortie = io.BytesIO()
+        image.save(sortie, format=format_image)
+        default_storage.save(cible, ContentFile(sortie.getvalue()))
+    except Exception:
+        return name
+    return cible
+
+
+def supprimer_miniature(name: str) -> None:
+    """Efface la miniature d'une photo (la photo elle-même n'est pas touchée)."""
+    from django.core.files.storage import default_storage
+
+    if not name:
+        return
+    cible = chemin_miniature(name)
+    if default_storage.exists(cible):
+        default_storage.delete(cible)
 
 
 def remind_invitations() -> int:

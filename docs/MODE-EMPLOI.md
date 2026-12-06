@@ -53,13 +53,34 @@ d'un membre, un administrateur peut **anonymiser** (l'historique reste lisible s
 nom pseudonymisé) ou **supprimer définitivement** le compte, sans laisser de traces
 (confirmation tapée « SUPPRIMER », irréversible).
 
+**Photo** : chaque membre peut ajouter la sienne dans Mes paramètres → Profil ; un
+administrateur peut le faire pour n'importe quel membre (Membres → Modifier). Elle
+s'affiche **en miniature** à côté du nom dans la liste des membres (ou les initiales
+s'il n'y en a pas) et **en grand** sur la fiche du membre. La miniature est un petit
+fichier de 160 px, créé automatiquement : la liste reste légère sur téléphone. La photo
+et sa miniature sont effacées avec le compte.
+
 **RGPD et chartes** : Réglages → Marque & textes → Textes légaux. Le bouton
 « Générer les textes par défaut » crée la politique de protection des données (RGPD),
 la charte d'utilisation, les mentions légales et l'extrait de règlement, personnalisés
 avec le nom et le contact de l'association (un texte déjà écrit n'est jamais écrasé).
-La charte est présentée pour acceptation horodatée à la première connexion ; chaque
-membre retrouve tous les textes dans Mes paramètres → Charte & mentions, avec ses
-propres acceptations. Relisez et adaptez chaque texte : ils engagent l'association.
+L'acceptation de la charte est **obligatoire** : à l'invitation, la case doit être cochée
+pour créer le compte ; ensuite, tant que la version courante n'est pas acceptée, le membre
+voit au milieu de l'écran une fenêtre qu'il ne peut pas fermer : « Vous devez accepter la
+charte pour continuer », avec le texte intégral, une case à cocher et le bouton
+« J'accepte la charte ». Tant qu'il ne valide pas, aucune page du site ne s'affiche et
+ses actions sont refusées par le serveur ; seule la déconnexion reste possible.
+L'acceptation est horodatée, avec la version et l'adresse IP.
+
+**Qui n'a pas accepté ?** Réglages → Marque & textes → Textes légaux : sous le tableau, la
+carte « Qui n'a pas encore accepté… » nomme les membres actifs concernés, avec leur dernière
+acceptation. Le même filtre existe dans Membres → « Charte non acceptée », et la colonne
+« Charte » du tableau indique « à jour » ou « à accepter » (y compris dans l'export CSV).
+
+Modifier le texte de la charte crée une **nouvelle version** : tous les membres, vous compris,
+devront la réaccepter à leur prochaine visite. Chaque membre retrouve tous les textes dans
+Mes paramètres → Charte & mentions, avec ses propres acceptations. Relisez et adaptez chaque
+texte : ils engagent l'association.
 
 ## 12. Créer un rôle et ses droits
 
@@ -140,6 +161,11 @@ ajouté à la main à cette heure-là est réservé de la même façon.
 Un membre dont le rôle est *Consulter* sur le planning peut répondre, mais il ne peut ni créer une
 campagne ni exporter le planning (CSV / PDF) : ces actions demandent le niveau *Modifier*.
 
+**Qui n'a pas répondu ?** La liste des campagnes affiche « N sans réponse » à côté du nombre de
+réponses : un clic déplie les noms. La fiche de la campagne et la page *Couverture* portent une
+carte « Qui n'a pas répondu ? » avec les mêmes noms. Le bouton **Relancer** envoie une
+notification à ces membres, et à eux seuls.
+
 ## 19. Compléter et publier le planning PDF
 
 Planning → *Couverture* : taux de réponse nominatif, relances individuelles ou groupées, puis
@@ -147,19 +173,20 @@ Planning → *Couverture* : taux de réponse nominatif, relances individuelles o
 publication reste possible malgré les trous — l'administrateur complète à la main en ajoutant
 un créneau ou en relançant.
 
-Le PDF A4 paysage comporte deux pages :
+Le PDF tient sur **une seule page A4 paysage**, sans en-tête ni pied de page et avec des
+marges fines : c'est la feuille à imprimer et à afficher sur la porte du foyer. Les jours sont
+en colonnes, les créneaux en lignes, et dans chaque case les membres disponibles. La couleur
+de la case donne l'état du créneau : **vert** quand tous les gérants requis sont là, **jaune**
+quand il y a au moins un gérant mais pas tous (créneau qui en demande au moins deux), **rouge**
+quand il n'y a personne. Chaque case indique aussi « disponibles / requis » (ex. 1/2) et
+l'intitulé du créneau.
 
-1. **Tableau du planning** — les jours en colonnes, les créneaux en lignes, et dans chaque
-   case les membres disponibles : c'est la page à imprimer et à afficher sur la porte du
-   foyer. La couleur de la case donne l'état du créneau : **vert** quand tous les gérants
-   requis sont là, **jaune** quand il y a au moins un gérant mais pas tous (créneau qui en
-   demande au moins deux), **rouge** quand il n'y a personne. Chaque case indique aussi
-   « disponibles / requis » (ex. 1/2) et l'intitulé du créneau.
-2. **Synthèse par membre** — disponibles / indisponibles et créneaux concernés, pour relancer
-   nominativement les absents.
+Si le tableau est trop dense pour tenir sur la page, il est resserré (police, puis nombre de
+noms par case, qui deviennent « + N autre(s) ») ; une campagne vraiment très chargée peut
+déborder sur une deuxième page plutôt que de devenir illisible.
 
 Le même export existe en CSV (bouton **CSV** sur la grille) pour retravailler les données dans
-un tableur.
+un tableur : c'est lui qui donne, par membre, les créneaux disponibles et indisponibles.
 
 ## 20. Relancer et clôturer une campagne
 
@@ -186,6 +213,10 @@ jamais donnée à qui l'a refusée (s'il reste des volontaires) et les jours dé
 **Réarranger** : sur la page de la campagne, chaque tâche attribuée propose un sélecteur de membre
 et de jour — « Appliquer » change le titulaire sans toucher au reste. Chacun déclare sa tâche
 faite avec une photo ; la validation supprime immédiatement la photo.
+
+**Qui n'a pas répondu ?** La colonne « Sans réponse » de la liste des campagnes déplie les noms
+des membres qui n'ont ni accepté ni décliné ; la page de la campagne et le **Suivi** affichent
+une carte « Qui n'a pas répondu ? » avec les mêmes noms.
 
 ## 22. Envoyer un message et relire les accusés
 
@@ -328,6 +359,13 @@ modifier la mention interne/externe.
 Ce n'est plus possible par vous-même : la campagne est clôturée. Prévenez l'administrateur, qui
 notera l'absence et complétera le créneau à la main avant de régénérer le planning PDF. Toute
 intervention de sa part est datée et journalisée.
+
+### La fenêtre de la charte revient à chaque page
+
+Tant que vous n'avez pas accepté la version courante de la charte, le site reste bloqué : c'est
+voulu. Cochez « J'ai lu et j'accepte… » puis « J'accepte la charte ». Si la fenêtre revient après
+une acceptation, c'est que l'association a publié une nouvelle version du texte : relisez-la et
+acceptez-la à nouveau. Si vous ne pouvez pas la valider, prévenez le bureau.
 
 ### Pourquoi une écriture est bloquée ?
 

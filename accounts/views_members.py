@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, Q
 from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -43,6 +43,13 @@ def _filters(request):
     if request.GET.get("inactifs") == "1":
         params["inactifs"] = "1"
         queryset = queryset.filter(Q(last_seen__lt=timezone.now() - timedelta(days=365)) | Q(last_seen__isnull=True))
+    # Charte : la version courante acceptée ou non, et le filtre « qui n'a pas accepté ».
+    charte = services.charte_requise()
+    if charte is not None:
+        queryset = queryset.annotate(charte_a_jour=Exists(services.acceptation_courante(charte)))
+        if request.GET.get("charte") == "non":
+            params["charte"] = "non"
+            queryset = queryset.filter(status="active", charte_a_jour=False)
     return queryset.order_by("last_name", "first_name"), params
 
 
@@ -59,6 +66,7 @@ def list_view(request):
         "roles": Role.objects.all(), "roles_invite": grantables,
         "can_edit": permissions.can_edit(request.user, "members"),
         "can_invite": permissions.fine(request.user, "members.invite"),
+        "charte_active": services.charte_requise() is not None,
         "page_title": "Membres & invitations",
     })
 
@@ -362,6 +370,10 @@ def delete(request, pk: int):
     log(request.user, "member.deleted", "members", None,
         "Compte supprimé définitivement, sans traces : %(email)s" % {"email": email},
         level="danger", request=request)
+    if member.photo:
+        # « Sans traces » : le fichier de la photo et sa miniature disparaissent aussi.
+        services.supprimer_miniature(member.photo.name)
+        member.photo.delete(save=False)
     member.delete()
     messages.success(request, _("Compte %(email)s supprimé définitivement.") % {"email": email})
     return redirect("members:members_list")
@@ -407,6 +419,9 @@ def export(request):
     headers = ["Nom", "Prénom", "E-mail", "Fonction", "Rôle", "Statut", "Interne", "A2F", "Dernière activité"]
     if detailed:
         headers += ["Téléphone", "Invitation", "Sessions", "Dernière connexion"]
+    charte = services.charte_requise()
+    if charte is not None:
+        headers.append("Charte")
     rows = []
     for member in queryset.iterator(chunk_size=200):
         row = [member.last_name, member.first_name, member.email, member.display_function,
@@ -419,6 +434,8 @@ def export(request):
                     member.sessions.count(),
                     member.login_attempts.first().at.strftime("%d/%m/%Y %H:%M")
                     if member.login_attempts.exists() else ""]
+        if charte is not None:
+            row.append("à jour" if member.charte_a_jour else "à accepter")
         rows.append(row)
     log(request.user, "member.exported", "members", None, "Export CSV des membres (%d lignes)" % len(rows),
         request=request)

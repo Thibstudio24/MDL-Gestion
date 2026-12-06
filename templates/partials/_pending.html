@@ -1,0 +1,9 @@
+{% comment %}Membres actifs n'ayant pas encore répondu : liste nominative pliable (cellule de tableau).{% endcomment %}
+{% if pending %}
+<details class="pending-list">
+  <summary>{% if label %}{{ label }}{% else %}{{ pending|length }} sans réponse{% endif %}</summary>
+  <ul class="pending-names">{% for member in pending %}<li>{{ member.get_full_name|default:member.email }}{% if member.is_boarder %} <span class="badge badge-muted">interne</span>{% endif %}</li>{% endfor %}</ul>
+</details>
+{% else %}
+<span class="small muted">Tout le monde a répondu</span>
+{% endif %}
