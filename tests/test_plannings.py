@@ -732,3 +732,84 @@ class TestPdfTableau:
         assert response.status_code == 200
         body = b"".join(response.streaming_content) if response.streaming else response.content
         assert body.startswith(b"%PDF-")
+
+
+class TestMembresSansReponse:
+    """Voir qui n'a pas rempli la campagne, et pas seulement combien."""
+
+    @pytest.fixture
+    def deux_membres(self, member, admin, member_role):
+        from tests.factories import make_user
+
+        absent = make_user("sans-reponse@example.test", role=member_role, first_name="Lou", last_name="Martin")
+        return [member, admin], absent
+
+    def test_le_service_donne_les_noms(self, campaign, slots, deux_membres):
+        repondants, absent = deux_membres
+        for repondant in repondants:
+            services.save_availability(repondant, campaign, slots[0], True)
+
+        stats = services.campaign_stats(campaign)
+
+        assert stats["pending_members"] == 1
+        assert [m.pk for m in stats["pending"]] == [absent.pk]
+        assert services.pending_members(campaign) == [absent]
+
+    def test_un_membre_inactif_nest_pas_compte(self, campaign, slots, deux_membres):
+        from tests.factories import make_user
+
+        repondants, _absent = deux_membres
+        for repondant in repondants:
+            services.save_availability(repondant, campaign, slots[0], True)
+        inactif = make_user("inactif@example.test", role=repondants[0].role, status="inactive")
+
+        assert inactif.pk not in [m.pk for m in services.pending_members(campaign)]
+
+    def test_la_liste_des_campagnes_nomme_les_absents(self, admin_client, campaign, slots, deux_membres):
+        repondants, absent = deux_membres
+        for repondant in repondants:
+            services.save_availability(repondant, campaign, slots[0], True)
+
+        page = admin_client.get("/planning/").content.decode()
+
+        assert "1 sans réponse" in page
+        assert "Martin" in page.split("1 sans réponse")[1].split("</details>")[0]
+
+    def test_la_fiche_de_campagne_nomme_les_absents(self, admin_client, campaign, slots, deux_membres):
+        repondants, absent = deux_membres
+        for repondant in repondants:
+            services.save_availability(repondant, campaign, slots[0], True)
+
+        page = admin_client.get("/planning/%d/" % campaign.pk).content.decode()
+
+        bloc = page.split("Qui n'a pas répondu ?")[1].split("</div></div>")[0]
+        assert "1 membre(s) sur 3" in bloc
+        assert "Martin" in bloc and "Camille Test" not in bloc
+
+    def test_la_couverture_nomme_les_absents(self, admin_client, campaign, slots, deux_membres):
+        repondants, absent = deux_membres
+        for repondant in repondants:
+            services.save_availability(repondant, campaign, slots[0], True)
+
+        page = admin_client.get("/planning/%d/couverture/" % campaign.pk).content.decode()
+
+        bloc = page.split("Qui n'a pas répondu ?")[1].split("</div></div>")[0]
+        assert "Martin" in bloc and "Camille Test" not in bloc
+
+    def test_le_rappel_vise_les_memes_membres(self, campaign, slots, deux_membres, admin):
+        from notifications.models import Notification
+
+        repondants, absent = deux_membres
+        for repondant in repondants:
+            services.save_availability(repondant, campaign, slots[0], True)
+
+        assert services.send_reminder(campaign, admin) == 1
+        assert list(Notification.objects.values_list("user_id", flat=True)) == [absent.pk]
+
+    def test_une_campagne_brouillon_nannonce_pas_de_sans_reponse(self, admin_client, campaign, slots, member):
+        campaign.published = False
+        campaign.save(update_fields=["published"])
+
+        page = admin_client.get("/planning/").content.decode()
+
+        assert "sans réponse" not in page

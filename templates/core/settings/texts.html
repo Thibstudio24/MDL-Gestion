@@ -17,4 +17,19 @@
 <p class="small muted">Crée uniquement les textes manquants, personnalisés avec le nom et le contact de
 l'association ; un texte déjà écrit n'est jamais écrasé. La charte exige une acceptation horodatée à la
 connexion. Relisez chaque texte : il engage l'association.</p></div></div></div>
+{% for item in suivi %}
+<div class="card"><div class="card-head"><h3>Qui n'a pas encore accepté « {{ item.document.title }} » ?</h3><span class="grow"></span>
+<span class="small muted">version {{ item.document.version }}</span></div>
+<div class="card-body tight"><div class="table-wrap"><table class="data">
+<thead><tr><th>Membre</th><th>E-mail</th><th>Fonction</th><th>Dernière acceptation</th></tr></thead>
+<tbody>{% for ligne in item.manquants %}<tr>
+<td><a href="/membres/{{ ligne.membre.pk }}/"><strong>{{ ligne.membre.get_full_name|default:ligne.membre.email }}</strong></a></td>
+<td>{{ ligne.membre.email }}</td><td>{{ ligne.membre.display_function|default:"—" }}</td>
+<td>{% if ligne.derniere %}version {{ ligne.derniere.version }} le {{ ligne.derniere.accepted_at|date_fr }}{% else %}{% status_badge "closed" "jamais" %}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4">{% include "partials/_empty.html" with text="Tous les membres actifs ont accepté cette version." %}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<div class="card-foot"><span class="small muted">{{ item.acceptes }} sur {{ item.membres }} membre(s) actif(s) ont accepté la version {{ item.document.version }}.
+Modifier ce texte crée une nouvelle version : tous les membres devront la réaccepter à leur prochaine visite.</span>
+<span class="grow"></span><a class="btn btn-ghost btn-sm" href="/membres/?charte=non">Filtrer dans les membres</a></div></div>
+{% endfor %}
 {% endblock %}

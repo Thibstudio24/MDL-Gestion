@@ -155,21 +155,11 @@ class TwoFactorEnableForm(forms.Form):
 
 
 class WelcomeForm(forms.Form):
+    """Réglages de première connexion. La charte est validée à part (fenêtre bloquante)."""
+
     receive_personal_email = forms.BooleanField(
         label="Recevoir les messages de l'association sur ma boîte e-mail", required=False
     )
-    accept_charte = forms.BooleanField(label="J'accepte la charte", required=False)
-
-    def __init__(self, *args, charte_required: bool = False, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.charte_required = charte_required
-        self.fields["accept_charte"].required = charte_required
-
-    def clean_accept_charte(self):
-        value = self.cleaned_data.get("accept_charte")
-        if self.charte_required and not value:
-            raise forms.ValidationError(_("L'acceptation de la charte est obligatoire."))
-        return value
 
 
 class RoleForm(forms.ModelForm):

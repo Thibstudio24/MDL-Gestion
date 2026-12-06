@@ -545,17 +545,15 @@ def health_alerts(user=None) -> list[dict]:
             alerts.append({"kind": "vapid", "level": "warning", "url": "/reglages/pwa/",
                            "message": "Clés VAPID absentes : les notifications push sont inactives."})
     try:
-        from accounts.models import User
-        from core.models import LegalDocument
+        from accounts.services import charte_a_accepter, charte_requise, membres_sans_acceptation
 
-        charte = LegalDocument.objects.filter(kind="charte", requires_acceptance=True, published=True).first()
-        if charte and user is not None and not user.legal_acceptances.filter(document=charte).exists():
+        if user is not None and charte_a_accepter(user) is not None:
             alerts.append({"kind": "charte", "level": "info", "url": "/parametres/charte/",
                            "message": "Vous n'avez pas encore accepté la charte."})
-        unsigned = User.objects.filter(status="active").exclude(
-            legal_acceptances__document=charte).count() if charte else 0
-        if charte and unsigned:
-            alerts.append({"kind": "charte", "level": "warning", "url": "/membres/",
+        charte = charte_requise()
+        unsigned = membres_sans_acceptation(charte).count() if charte else 0
+        if unsigned:
+            alerts.append({"kind": "charte", "level": "warning", "url": "/membres/?charte=non",
                            "message": "%s membres n'ont pas accepté la charte." % unsigned})
     except Exception:
         pass

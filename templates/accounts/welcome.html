@@ -14,10 +14,6 @@
       <p>Autoriser les notifications de ce site (pour être prévenu des plannings et des tâches)</p>
       <button type="button" class="btn btn-ghost btn-sm" data-request-push>Autoriser les notifications</button>
     </li>
-    {% if charte %}
-    <li><label class="checkbox-line">{{ form.accept_charte }} <span>J'accepte la <a href="/parametres/charte/" target="_blank">{{ charte.title|lower }}</a> (version {{ charte.version }})</span></label>
-    {% for error in form.accept_charte.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</li>
-    {% endif %}
   </ol>
   <button type="submit" class="btn btn-primary" style="width:100%">Commencer</button>
 </form>

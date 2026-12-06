@@ -261,22 +261,108 @@ def accept_invitation(invitation: Invitation, password: str, *, accept_charte: b
         user.must_accept_charte = bool(user.must_accept_charte and not accept_charte)
     user.save()
     if accept_charte:
-        record_legal_acceptance(user, "charte", request=request)
+        # Seule la charte obligatoire est enregistrée : on n'accepte pas un texte jamais présenté.
+        accepter_charte(user, request=request)
     log(user, "member.updated", "members", user, "Invitation acceptée, compte activé", request=request)
     return True, ""
 
 
 def record_legal_acceptance(user, kind: str, request=None) -> None:
-    from accounts.models import LegalAcceptance
     from core.models import LegalDocument
 
     document = LegalDocument.objects.filter(kind=kind, published=True).first()
     if document is None:
         return
-    LegalAcceptance.objects.get_or_create(
+    _accept(user, document, request)
+
+
+def _accept(user, document, request=None):
+    """Écrit l'acceptation horodatée (version + IP) et la trace dans le journal d'audit."""
+    from accounts.models import LegalAcceptance
+
+    acceptance, created = LegalAcceptance.objects.get_or_create(
         user=user, document=document, version=document.version,
-        defaults={"ip": client_ip(request) if request else None},
+        defaults={"ip": client_ip(request) or None},
     )
+    if created:
+        log(user, "legal.accepted", "members", acceptance,
+            "%s accepté : %s (version %s)" % (document.get_kind_display(), document.title, document.version),
+            request=request)
+    return acceptance
+
+
+# --------------------------------------------------------------------------- #
+# Charte : acceptation obligatoire
+# --------------------------------------------------------------------------- #
+def charte_requise():
+    """Charte publiée dont l'acceptation est obligatoire, ou ``None`` s'il n'y en a pas."""
+    from core.models import LegalDocument
+
+    return LegalDocument.objects.filter(kind="charte", requires_acceptance=True, published=True).first()
+
+
+def acceptation_courante(document):
+    """Sous-requête « ce membre a accepté la version courante de ce texte » (pour ``annotate``)."""
+    from django.db.models import OuterRef
+
+    from accounts.models import LegalAcceptance
+
+    return LegalAcceptance.objects.filter(user=OuterRef("pk"), document=document, version=document.version)
+
+
+def charte_a_accepter(user):
+    """Version courante de la charte que ce membre n'a pas encore acceptée, ou ``None``.
+
+    C'est la seule source de vérité du blocage : le drapeau ``must_accept_charte``
+    n'est qu'un indicateur d'affichage, l'acceptation horodatée fait foi.
+    """
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    document = charte_requise()
+    if document is None:
+        return None
+    from accounts.models import LegalAcceptance
+
+    if LegalAcceptance.objects.filter(user=user, document=document, version=document.version).exists():
+        return None
+    return document
+
+
+def accepter_charte(user, request=None):
+    """Enregistre l'acceptation de la version courante de la charte obligatoire."""
+    document = charte_requise()
+    if document is None:
+        return None
+    acceptance = _accept(user, document, request)
+    if user.must_accept_charte:
+        user.must_accept_charte = False
+        user.save(update_fields=["must_accept_charte", "updated_at"])
+    return acceptance
+
+
+def membres_sans_acceptation(document):
+    """Membres actifs qui n'ont pas accepté la version courante de ce texte (les noms)."""
+    from django.db.models import Exists
+
+    if document is None:
+        return User.objects.none()
+    return (User.objects.filter(status="active")
+            .annotate(charte_a_jour=Exists(acceptation_courante(document)))
+            .filter(charte_a_jour=False)
+            .order_by("last_name", "first_name"))
+
+
+def contexte_charte(request, document, *, erreur: str = "", next_url: str = "") -> dict:
+    """Contexte de la fenêtre bloquante d'acceptation (rendu par le middleware ou la vue)."""
+    from core.rich import render as render_markdown
+
+    return {
+        "charte": document,
+        "charte_html": render_markdown(document.body),
+        "erreur": erreur,
+        "next": next_url,
+        "page_title": "Acceptation de la charte",
+    }
 
 
 def remind_invitations() -> int:

@@ -11,7 +11,7 @@
 <br><span class="small muted">{{ row.campaign.start_date|date_fr }} → {{ row.campaign.end_date|date_fr }}</span></td>
 <td>{{ row.campaign.get_week_display }}</td><td class="num">{{ row.progress.total }}</td>
 <td class="num">{{ row.progress.done }}</td><td class="num {% if row.progress.late %}is-expense{% endif %}">{{ row.progress.late }}</td>
-<td class="num">{{ row.progress.missing }}</td>
+<td class="num">{{ row.progress.missing }}{% if row.campaign.published %}<div class="pending-cell">{% include "partials/_pending.html" with pending=row.progress.missing_members label="Voir qui" %}</div>{% endif %}</td>
 <td>{% if row.campaign.closed %}{% status_badge "closed" "clôturée" %}{% elif row.campaign.published %}{% status_badge "active" "ouverte" %}{% else %}{% status_badge "pending" "brouillon" %}{% endif %}</td>
 <td class="right"><a class="btn btn-ghost btn-sm" href="{% url 'chores:campaign_detail' row.campaign.pk %}">Ouvrir</a></td></tr>
 {% empty %}<tr><td colspan="8">{% include "partials/_empty.html" with text="Aucune campagne de ménage." action_url="/menage/campagnes/creer/" action_label="Nouvelle campagne" %}</td></tr>{% endfor %}</tbody>

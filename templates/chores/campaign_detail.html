@@ -39,6 +39,7 @@
 <td>{% if pref.days_list %}{% for code, nom in days %}{% if code in pref.days_list %}{{ nom }} {% endif %}{% endfor %}{% else %}tous{% endif %}</td>
 <td class="small">{% if pref.refused_labels %}{{ pref.refused_labels|join:", " }}{% else %}aucune{% endif %}</td></tr>
 {% empty %}<tr><td colspan="3">{% include "partials/_empty.html" with text="Aucune préférence déclarée pour l'instant." %}</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% if campaign.published %}{% include "partials/_pending_card.html" with pending=progress.missing_members titre="Qui n'a pas répondu ?" %}{% endif %}
 <div class="card"><div class="card-head"><h3>Réponses des membres</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Membre</th><th>Réponse</th><th>Note</th><th>Date</th></tr></thead>

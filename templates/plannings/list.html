@@ -11,7 +11,8 @@
 <td><a href="{% url 'plannings:campaign_detail' row.campaign.pk %}"><strong>{{ row.campaign.label }}</strong></a>
 <br><span class="small muted">{{ row.campaign.start_date|date_fr }} → {{ row.campaign.end_date|date_fr }}</span></td>
 <td>{{ row.campaign.get_week_display }}</td>
-<td>{{ row.stats.answered_members }} / {{ row.stats.members }} membre(s)</td>
+<td>{{ row.stats.answered_members }} / {{ row.stats.members }} membre(s)
+{% if row.campaign.published %}{% include "partials/_pending.html" with pending=row.stats.pending %}{% endif %}</td>
 <td><span class="badge badge-{% if row.stats.reponse_pct >= 80 %}success{% elif row.stats.reponse_pct >= 40 %}warning{% else %}danger{% endif %}">{{ row.stats.reponse_pct }} %</span></td>
 <td class="num {% if row.stats.gaps %}is-expense{% endif %}">{{ row.stats.gaps }}</td>
 <td>{% if row.campaign.closed %}{% status_badge "closed" "clôturée" %}{% elif row.campaign.published %}{% status_badge "active" "ouverte" %}{% else %}{% status_badge "pending" "brouillon" %}{% endif %}</td>

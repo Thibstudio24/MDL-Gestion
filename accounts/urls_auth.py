@@ -12,4 +12,5 @@ urlpatterns = [
     path("a2f/reporter/", views.twofa_defer, name="twofa_defer"),
     path("a2f/desactiver/", views.twofa_disable, name="twofa_disable"),
     path("bienvenue/", views.welcome, name="welcome"),
+    path("charte/accepter/", views.charte_accept, name="charte_accept"),
 ]
