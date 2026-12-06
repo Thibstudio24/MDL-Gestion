@@ -75,12 +75,39 @@ def subscribe_device(request):
         payload = json.loads(request.body.decode("utf-8") or "{}")
     except ValueError:
         return JsonResponse({"ok": False, "error": "payload invalide"}, status=400)
-    device = push.subscribe(request.user, payload, label=request.POST.get("label", ""),
+    label = payload.get("label") or request.POST.get("label", "")
+    device = push.subscribe(request.user, payload, label=label,
                             user_agent=request.headers.get("user-agent", ""))
     if device is None:
         return JsonResponse({"ok": False, "error": "endpoint manquant"}, status=400)
     request.user.set_pref("push_enabled", True)
     return JsonResponse({"ok": True, "id": device.pk})
+
+
+@login_required
+def device_state(request):
+    """État d'un abonnement : le navigateur ne renvoie le sien que s'il est inconnu ou désactivé."""
+    return JsonResponse(push.device_state(request.user, request.GET.get("endpoint", "")))
+
+
+@login_required
+@require_POST
+def prompt_dismiss(request):
+    """« Ne plus me le rappeler » : la fenêtre d'activation des notifications est mémorisée par compte."""
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except ValueError:
+        payload = {}
+    if "ne_plus_rappeler" not in payload and "ne_plus_rappeler" not in request.POST:
+        return JsonResponse({"ok": False, "error": "paramètre manquant"}, status=400)
+    value = payload.get("ne_plus_rappeler", request.POST.get("ne_plus_rappeler"))
+    value = value in (True, "1", "true", "on")
+    request.user.set_pref("push_prompt_dismissed", value)
+    if request.headers.get("x-requested-with") == "fetch":
+        return JsonResponse({"ok": True, "ne_plus_rappeler": value})
+    messages.success(request, _("Fenêtre d'activation des notifications %(etat)s.")
+                     % {"etat": _("masquée") if value else _("réaffichée")})
+    return redirect("settings_me:settings_notifications_me")
 
 
 @login_required

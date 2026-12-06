@@ -2,12 +2,23 @@
 {% load ui %}
 {% block content %}
 <div class="page-head"><div><h2 class="page-heading">{{ campaign.label }}</h2>
-<p class="page-help">{{ campaign.get_week_display }} · {{ campaign.start_date|date_fr }} → {{ campaign.end_date|date_fr }} · {{ progress.done }}/{{ progress.total }} tâche(s) validée(s)</p></div>
+<p class="page-help">{{ campaign.get_week_display }} · {{ campaign.start_date|date_fr }} → {{ campaign.end_date|date_fr }} · réponses jusqu'au {{ campaign.response_deadline|date_fr }} · {{ progress.done }}/{{ progress.total }} tâche(s) validée(s)</p></div>
 <div class="page-actions">{% if not campaign.published %}<form method="post" action="{% url 'chores:publish' campaign.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Publier et attribuer</button></form>
 {% else %}{% if not campaign.closed %}<form method="post" action="{% url 'chores:close' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" data-confirm-click="Clôturer la campagne ?">Clôturer</button></form>{% endif %}{% endif %}
 <a class="btn btn-ghost btn-sm" href="{% url 'chores:admin_tracking' %}?campagne={{ campaign.pk }}">{% icon 'chart' 14 %} Suivi</a>
 <form method="post" action="{% url 'chores:campaign_delete' campaign.pk %}" style="display:inline">{% csrf_token %}
 <button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer cette campagne et les tâches attribuées ?">{% icon 'trash' 14 %} Supprimer</button></form></div></div>
+<div class="grid-2">
+<div class="card"><div class="card-head"><h3>Rôles concernés</h3><span class="grow"></span>
+<span class="small muted">{{ concerned_count }} membre(s) actif(s)</span></div>
+<div class="card-body">
+<p class="small muted">Seuls les membres dont le rôle est coché sont concernés : ils voient la campagne, peuvent
+répondre et reçoivent les tâches. Ne cochez rien pour concerner tous les membres actifs.</p>
+<form method="post" action="{% url 'chores:campaign_roles' campaign.pk %}">{% csrf_token %}
+{% include "partials/_form.html" with form=roles_form %}
+<button type="submit" class="btn btn-primary btn-sm">Enregistrer les rôles</button></form></div></div>
+{% url 'chores:postpone' campaign.pk as postpone_url %}{% include "partials/_deadline_form.html" with action=postpone_url %}
+</div>
 <div class="card"><div class="card-head"><h3>Tâches de la campagne</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Jour</th><th>Tâche</th><th>Lieu</th><th class="right">Retirer</th></tr></thead>

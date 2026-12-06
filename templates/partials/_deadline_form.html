@@ -1,0 +1,27 @@
+{% comment %}Décalage de la date butoir d'une campagne (salle ou ménage).
+Contexte : campaign, action (URL du POST), date_butoir (date courante), date_butoir_valeur (valeur du champ),
+date_butoir_min (aujourd'hui).{% endcomment %}
+<div class="card"><div class="card-head"><h3>Date butoir</h3><span class="grow"></span>
+<span class="small muted">Réponses jusqu'au <strong>{{ date_butoir|date_fr }}</strong></span></div>
+<div class="card-body">
+<p class="small muted">Les membres peuvent répondre jusqu'à cette date. La décaler leur laisse plus de temps ;
+une campagne dont la date est dépassée est fermée automatiquement.</p>
+<form method="post" action="{{ action }}" data-deadline-form>{% csrf_token %}
+<div class="form-row">
+  <label class="field"><span class="field-label">Nouvelle date butoir</span>
+    <input type="date" name="date_butoir" value="{{ date_butoir_valeur|date:'Y-m-d' }}" min="{{ date_butoir_min|date:'Y-m-d' }}" required data-deadline-input></label>
+  <div class="field"><span class="field-label">Décaler de</span>
+    <div class="btn-row">
+      <button type="button" class="btn btn-ghost btn-sm" data-deadline-shift="1">+ 1 jour</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-deadline-shift="3">+ 3 jours</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-deadline-shift="7">+ 7 jours</button>
+    </div>
+  </div>
+</div>
+<label class="checkbox-line"><input type="checkbox" name="prevenir" checked>
+  <span>Prévenir les membres qui n'ont pas encore répondu</span></label>
+{% if campaign.closed %}<label class="checkbox-line"><input type="checkbox" name="rouvrir" checked>
+  <span>Rouvrir la campagne (les réponses seront à nouveau modifiables)</span></label>{% endif %}
+<div class="btn-row"><button type="submit" class="btn btn-primary">Enregistrer la date butoir</button></div>
+</form>
+</div></div>

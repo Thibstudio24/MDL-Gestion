@@ -119,11 +119,16 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+let csrfToken = '';
+
 self.addEventListener('message', (event) => {
-  if (event.data === 'skip-waiting') self.skipWaiting();
-  if (event.data === 'clear-cache') {
+  const data = event.data || {};
+  if (data === 'skip-waiting' || data.type === 'skip-waiting') self.skipWaiting();
+  if (data === 'clear-cache' || data.type === 'clear-cache') {
     event.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))));
   }
+  // Jeton CSRF confié par la page : il sert à renvoyer un abonnement renouvelé.
+  if (data.type === 'mdl-csrf') csrfToken = data.token || '';
 });
 
 const isCacheable = (url) => {
@@ -166,14 +171,39 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'MDL', body: event.data ? event.data.text() : '' }; }
-  event.waitUntil(self.registration.showNotification(data.title || 'MDL Gestion', {
+  const title = data.title || 'MDL Gestion';
+  // Un tag unique par notification : deux alertes rapprochées ne s'effacent plus l'une l'autre.
+  const options = {
     body: data.body || '',
     icon: '/static/icons/app-192.png',
     badge: '/static/icons/badge-72.png',
-    tag: data.tag || 'mdl',
+    tag: 'mdl-' + Date.now(),
     data: { url: data.url || '/' },
     lang: 'fr'
-  }));
+  };
+  event.waitUntil(
+    self.registration.showNotification(title, options)
+      // Repli sans image : certains navigateurs refusent l'affichage si une icône ne charge pas.
+      .catch(() => self.registration.showNotification(title, { body: options.body, tag: options.tag, data: options.data }))
+  );
+});
+
+// Le navigateur a renouvelé l'abonnement (rotation d'endpoint, données effacées…) :
+// on se réabonne avec la même clé et on prévient le serveur. Sans jeton CSRF, la
+// page le fera à sa prochaine ouverture (réparation silencieuse).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  if (!csrfToken) return;
+  const options = (event.oldSubscription && event.oldSubscription.options) || { userVisibleOnly: true };
+  event.waitUntil(
+    self.registration.pushManager.subscribe(options)
+      .then((subscription) => fetch('/notifications/push/abonner/', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken, 'X-Requested-With': 'fetch' },
+        body: JSON.stringify(subscription.toJSON())
+      }))
+      .catch(() => null)
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

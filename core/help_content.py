@@ -170,6 +170,20 @@ Chaque membre ouvre l'application puis :
   notifications depuis l'icône installée.
 
 Sans installation, les membres reçoivent un badge dans l'application et un e-mail.
+
+**La fenêtre d'activation** : à l'ouverture de l'application, tout appareil qui n'a pas encore
+accepté les notifications voit une fenêtre « Activer les notifications ». « Activer les
+notifications » déclenche la demande du navigateur puis enregistre l'appareil. « Plus tard » la
+ferme sans rien changer : elle revient à la prochaine ouverture. Cocher **« Ne plus me le
+rappeler »** avant de la fermer la masque définitivement pour ce compte (le choix est mémorisé
+par le serveur ; « Mes réglages → Notifications & e-mails » permet de se la faire reproposer).
+Si le navigateur a bloqué les notifications, la fenêtre explique comment les autoriser.
+
+**Réparation automatique** : quand la permission est déjà accordée, l'application vérifie à
+chaque ouverture que l'appareil est bien enregistré et que sa clé est toujours celle du serveur.
+Un abonnement absent, expiré, désactivé ou créé avec d'anciennes clés VAPID est recréé et
+renvoyé sans aucune action du membre (« Notifications réactivées sur cet appareil »). Le
+service worker fait de même quand le navigateur renouvelle l'abonnement en arrière-plan.
 """),
     ("11", "Inviter les membres", """
 Membres → **Inviter un membre** : prénom, nom, e-mail, rôle, fonction, message, durée de validité
@@ -312,9 +326,15 @@ déborder sur une deuxième page plutôt que de devenir illisible.
 Le même export existe en CSV (bouton **CSV** sur la grille) pour retravailler les données dans
 un tableur : c'est lui qui donne, par membre, les créneaux disponibles et indisponibles.
 """),
-    ("20", "Relancer et clôturer une campagne", """
+    ("20", "Relancer, décaler la date butoir et clôturer une campagne", """
 Planning → **Relancer** envoie une notification à tous les membres actifs qui n'ont pas encore
 répondu ; la date du dernier rappel est conservée sur la campagne pour éviter le harcèlement.
+
+**Décaler la date butoir** : la carte « Date butoir » de la fiche de campagne permet de choisir
+une nouvelle date de clôture des réponses (boutons « + 1 jour », « + 3 jours », « + 7 jours »
+pour aller vite). La case « Prévenir les membres qui n'ont pas encore répondu » leur envoie une
+notification avec la nouvelle date. Si la campagne avait été fermée parce que la date était
+dépassée, cochez « Rouvrir la campagne » pour que les réponses soient à nouveau modifiables.
 
 **Clôturer** fige les réponses : plus personne ne peut les modifier. Les campagnes dont la date
 de clôture est dépassée sont fermées automatiquement par le traitement horaire (`mdl_cron`).
@@ -322,19 +342,32 @@ de clôture est dépassée sont fermées automatiquement par le traitement horai
 Pour corriger un créneau déjà publié, l'administrateur ajoute un créneau ou modifie la
 capacité, puis régénère le PDF : la grille imprimée reflète toujours l'état courant.
 """),
-    ("21", "Préparer le ménage : tâches, refus, jours et réarrangement", """
+    ("21", "Préparer le ménage : rôles, tâches, refus, jours et réarrangement", """
 **Créer la campagne** : Planning de ménage → **Campagnes** → « Nouvelle campagne » (semaine type,
-dates, date limite). Les cinq tâches types sont pré-créées ; sur la page de la campagne, ajoutez
-vos propres tâches (libellé, jour, lieu) ou retirez-en avant publication.
+dates, date limite, rôles concernés). Les cinq tâches types sont pré-créées ; sur la page de la
+campagne, ajoutez vos propres tâches (libellé, jour, lieu) ou retirez-en avant publication.
+
+**Choisir les rôles concernés** : à la création, ou plus tard dans la carte « Rôles concernés » de
+la fiche de campagne, cochez les rôles qui doivent participer. Sans aucun rôle coché, la campagne
+concerne tous les membres actifs. Un membre dont le rôle n'est pas coché voit simplement la
+mention « Cette campagne ne concerne pas votre rôle » : il ne peut ni répondre, ni déclarer ses
+préférences, et ne reçoit aucune tâche. La liste « Qui n'a pas répondu ? », l'attribution et les
+rappels ne visent que les membres concernés. Changer les rôles après publication ne modifie pas
+les tâches déjà attribuées.
 
 **Les membres** répondent à la campagne (J'accepte / Je ne peux pas) puis déclarent, carte
-« Mes préférences », leurs **jours de présence** et les **tâches qu'ils ne peuvent pas faire**.
+« Mes préférences », leurs **jours de présence** et les **tâches qu'ils ne peuvent pas faire ».
 « Publier et attribuer » confie chaque tâche au membre le moins chargé : une tâche refusée n'est
 jamais donnée à qui l'a refusée (s'il reste des volontaires) et les jours déclarés sont privilégiés.
 
 **Réarranger** : sur la page de la campagne, chaque tâche attribuée propose un sélecteur de membre
 et de jour — « Appliquer » change le titulaire sans toucher au reste. Chacun déclare sa tâche
 faite avec une photo ; la validation supprime immédiatement la photo.
+
+**Décaler la date butoir** : la carte « Date butoir » de la fiche de campagne fixe une nouvelle
+date limite de réponse (boutons « + 1 jour », « + 3 jours », « + 7 jours »), prévient les membres
+concernés qui n'ont pas encore répondu et, si la campagne était clôturée, peut la rouvrir. Une
+date butoir décalée au-delà de la semaine de ménage laisse la campagne ouverte jusqu'à elle.
 
 **Qui n'a pas répondu ?** La colonne « Sans réponse » de la liste des campagnes déplie les noms
 des membres qui n'ont ni accepté ni décliné ; la page de la campagne et le **Suivi** affichent
@@ -472,6 +505,14 @@ génération immédiatement."""),
 Il faut iOS ≥ 16.4 **et** l'application ajoutée à l'écran d'accueil via Safari → Partager →
 « Sur l'écran d'accueil ». Les notifications doivent ensuite être autorisées depuis l'icône
 installée. Sinon, vous gardez le badge dans l'application et l'e-mail."""),
+    ("Un appareil ne reçoit plus les notifications", """
+Ouvrez l'application depuis cet appareil : si la permission est déjà accordée, l'abonnement est
+vérifié et recréé automatiquement. Si la fenêtre « Activer les notifications » apparaît, le
+navigateur n'a pas encore donné son accord. Si elle indique que les notifications sont bloquées,
+autorisez-les dans les réglages du site du navigateur puis appuyez sur « Vérifier le réglage ».
+« Mes réglages → Notifications & e-mails » liste vos appareils avec leur état et la dernière
+erreur rencontrée ; le bouton « Envoyer une notification de test » vérifie l'ensemble.
+Sur iPhone et iPad, l'application doit être installée sur l'écran d'accueil."""),
 ]
 
 GLOSSARY = [

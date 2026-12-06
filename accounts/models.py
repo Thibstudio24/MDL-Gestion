@@ -201,6 +201,11 @@ class User(AbstractBaseUser):
         return bool(self.pref("push_enabled", True))
 
     @property
+    def push_prompt_dismissed(self) -> bool:
+        """Le membre a coché « ne plus me le rappeler » sur la fenêtre d'activation."""
+        return bool(self.pref("push_prompt_dismissed", False))
+
+    @property
     def quiet_hours(self) -> dict:
         return self.pref("quiet_hours", {"actif": False, "debut": "22:00", "fin": "07:00"})
 

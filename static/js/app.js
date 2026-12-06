@@ -419,10 +419,21 @@
         navigator.clipboard.writeText(value).then(function () { toast('Copié dans le presse-papiers', 'success'); });
       }
     }
+    /* Date butoir : boutons « + N jours » qui décalent la date du champ. */
+    var shift = event.target.closest('[data-deadline-shift]');
+    if (shift) {
+      var form = shift.closest('form');
+      var input = form && form.querySelector('[data-deadline-input]');
+      var parts = input && input.value ? input.value.split('-').map(Number) : null;
+      if (!parts || parts.length !== 3 || parts.some(isNaN)) { return; }
+      var date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+      date.setUTCDate(date.getUTCDate() + parseInt(shift.getAttribute('data-deadline-shift'), 10));
+      input.value = date.toISOString().slice(0, 10);
+    }
   });
 })();
 
-/* ---------------------------------------------------- modales et push (greffon) */
+/* ------------------------------------------------------------------ modales */
 (function () {
   'use strict';
   document.addEventListener('click', function (event) {
@@ -436,28 +447,6 @@
       var open = closer.closest('dialog');
       if (open && open.close) { open.close(); }
     }
-    if (event.target.closest('[data-request-push]')) {
-      if (!('Notification' in window)) { window.mdlToast('Ce navigateur ne gère pas les notifications.', 'error'); return; }
-      Notification.requestPermission().then(function (state) {
-        if (state !== 'granted') { window.mdlToast('Notifications refusées : vous garderez le badge et l\'e-mail.', 'error'); return; }
-        if (!('serviceWorker' in navigator) || !window.PushManager) { window.mdlToast('Push indisponible sur ce navigateur.', 'error'); return; }
-        navigator.serviceWorker.ready.then(function (registration) {
-          return fetch('/notifications/vapid/').then(function (r) { return r.json(); }).then(function (data) {
-            return registration.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: data.key
-            });
-          });
-        }).then(function (subscription) {
-          return fetch('/notifications/push/abonner/', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content, 'X-Requested-With': 'fetch' },
-            body: JSON.stringify(subscription.toJSON())
-          });
-        }).then(function () { window.mdlToast('Notifications activées sur cet appareil', 'success'); })
-          .catch(function () { window.mdlToast('Abonnement impossible (clés VAPID absentes ?).', 'error'); });
-      });
-    }
     if (event.target.closest('[data-keep-offline]')) {
       var url = event.target.closest('[data-keep-offline]').getAttribute('data-keep-offline');
       if (window.caches) {
@@ -468,6 +457,294 @@
       }
     }
   });
+})();
+
+/* ------------------------------------------------------------ notifications push */
+/* Abonnement de l'appareil, réparation silencieuse et fenêtre d'activation à l'ouverture. */
+(function () {
+  'use strict';
+
+  var VAPID_URL = '/notifications/vapid/';
+  var SUBSCRIBE_URL = '/notifications/push/abonner/';
+  var STATE_URL = '/notifications/push/etat/';
+  var PROMPT_URL = '/notifications/push/rappel/';
+  var SW_TIMEOUT = 8000;
+
+  function csrf() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') : '';
+  }
+
+  function toast(message, kind) {
+    if (window.mdlToast) { window.mdlToast(message, kind); }
+  }
+
+  function headers(extra) {
+    var base = { 'X-CSRFToken': csrf(), 'X-Requested-With': 'fetch' };
+    if (extra) { Object.keys(extra).forEach(function (key) { base[key] = extra[key]; }); }
+    return base;
+  }
+
+  function supported() {
+    return ('Notification' in window) && ('serviceWorker' in navigator) && !!window.PushManager;
+  }
+
+  function isIOS() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isStandalone() {
+    return (!!window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+
+  function toBase64Url(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var binary = '';
+    for (var i = 0; i < bytes.length; i += 1) { binary += String.fromCharCode(bytes[i]); }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64Url(value) {
+    var padded = value.replace(/-/g, '+').replace(/_/g, '/');
+    while (padded.length % 4) { padded += '='; }
+    var binary = atob(padded);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i += 1) { bytes[i] = binary.charCodeAt(i); }
+    return bytes;
+  }
+
+  /* La clé VAPID du serveur a-t-elle changé depuis l'abonnement ? (abonnement alors mort) */
+  function sameKey(subscription, key) {
+    var current = subscription.applicationServerKey;
+    if (!current) { return true; }
+    return toBase64Url(current) === key.replace(/=+$/, '');
+  }
+
+  function getRegistration() {
+    return new Promise(function (resolve, reject) {
+      if (!('serviceWorker' in navigator)) { reject(new Error('service worker indisponible')); return; }
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) { done = true; reject(new Error('service worker indisponible')); }
+      }, SW_TIMEOUT);
+      navigator.serviceWorker.ready.then(function (registration) {
+        if (!done) { done = true; clearTimeout(timer); resolve(registration); }
+      }, function (error) {
+        if (!done) { done = true; clearTimeout(timer); reject(error); }
+      });
+    });
+  }
+
+  /* Le service worker peut avoir à renvoyer un abonnement renouvelé : on lui confie le jeton CSRF. */
+  function shareToken(registration) {
+    try {
+      if (registration && registration.active) {
+        registration.active.postMessage({ type: 'mdl-csrf', token: csrf() });
+      }
+    } catch (error) { /* le service worker s'en passera */ }
+  }
+
+  function ensureSubscription(registration, key) {
+    return registration.pushManager.getSubscription().then(function (existing) {
+      if (existing && sameKey(existing, key)) { return existing; }
+      var start = (existing && existing.unsubscribe) ? existing.unsubscribe().catch(function () {}) : Promise.resolve();
+      return start.then(function () {
+        return registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: fromBase64Url(key)
+        });
+      });
+    });
+  }
+
+  function registerOnServer(subscription) {
+    return fetch(SUBSCRIBE_URL, {
+      method: 'POST',
+      headers: headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(subscription.toJSON())
+    }).then(function (response) {
+      if (!response.ok) { throw new Error('enregistrement refusé'); }
+      return response.json();
+    });
+  }
+
+  function activate(key) {
+    return getRegistration().then(function (registration) {
+      shareToken(registration);
+      return ensureSubscription(registration, key);
+    }).then(function (subscription) {
+      if (!subscription) { throw new Error('abonnement impossible'); }
+      return registerOnServer(subscription);
+    });
+  }
+
+  function fetchKey() {
+    return fetch(VAPID_URL, { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (!data || !data.key) { throw new Error('push non configuré'); }
+        return data.key;
+      });
+  }
+
+  function requestPermission(callback) {
+    var settled = false;
+    function finish(state) { if (!settled) { settled = true; callback(state); } }
+    var result;
+    try { result = Notification.requestPermission(finish); } catch (error) { finish('denied'); return; }
+    if (result && typeof result.then === 'function') {
+      result.then(finish, function () { finish('default'); });
+    }
+  }
+
+  /* Réparation silencieuse : permission déjà accordée, mais abonnement absent, périmé ou désactivé. */
+  function sync() {
+    if (!supported() || Notification.permission !== 'granted') { return; }
+    Promise.all([getRegistration(), fetchKey().catch(function () { return ''; })]).then(function (parts) {
+      var registration = parts[0];
+      var key = parts[1];
+      shareToken(registration);
+      if (!key) { return null; }
+      return ensureSubscription(registration, key).then(function (subscription) {
+        if (!subscription) { return null; }
+        return fetch(STATE_URL + '?endpoint=' + encodeURIComponent(subscription.endpoint),
+          { headers: { 'X-Requested-With': 'fetch' } })
+          .then(function (response) { return response.json(); })
+          .then(function (etat) {
+            if (etat && etat.known && !etat.disabled) { return null; }
+            return registerOnServer(subscription).then(function () { return 'repaired'; });
+          });
+      });
+    }).then(function (result) {
+      if (result) { toast('Notifications réactivées sur cet appareil', 'success'); }
+    }).catch(function () { /* silencieux : le bouton d'activation reste disponible */ });
+  }
+
+  /* « Ne plus me le rappeler » : mémorisé par le serveur (compte) et localement (appareil). */
+  function remember(dialog) {
+    var box = dialog.querySelector('[data-push-never]');
+    if (!box || !box.checked) { return; }
+    try { localStorage.setItem('mdl.push-prompt-dismissed', '1'); } catch (error) { /* stockage refusé */ }
+    fetch(PROMPT_URL, {
+      method: 'POST',
+      headers: headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ ne_plus_rappeler: true })
+    }).catch(function () { /* hors ligne : la fermeture locale suffira */ });
+  }
+
+  function initPrompt() {
+    var dialog = document.querySelector('[data-push-prompt]');
+    if (!dialog) { return; }
+    var blocked = dialog.querySelector('[data-push-blocked]');
+    var ios = dialog.querySelector('[data-push-ios]');
+    var accept = dialog.querySelector('[data-push-accept]');
+    var later = dialog.querySelector('[data-push-later]');
+    // La fermeture locale est propre au compte : un autre membre sur le même navigateur doit la revoir.
+    var dismissKey = 'mdl.push-prompt-dismissed.' + (dialog.getAttribute('data-push-user') || '');
+    var laterKey = 'mdl.push-prompt-later.' + (dialog.getAttribute('data-push-user') || '');
+    var dismissed = false;
+    try { dismissed = localStorage.getItem(dismissKey) === '1'; } catch (error) { dismissed = false; }
+    var alreadyAsked = false;
+    try { alreadyAsked = sessionStorage.getItem(laterKey) === '1'; } catch (error) { alreadyAsked = false; }
+
+    function close() {
+      if (dialog.open && dialog.close) { dialog.close(); }
+      else { dialog.removeAttribute('open'); }
+    }
+
+    /* « Plus tard » : la fenêtre ne revient pas pendant cette session, seulement à la prochaine ouverture. */
+    function postpone() {
+      remember(dialog);
+      try { sessionStorage.setItem(laterKey, '1'); } catch (error) { /* stockage refusé : elle reviendra */ }
+      close();
+    }
+
+    function showBlocked() {
+      if (blocked) { blocked.hidden = false; }
+      if (accept) { accept.textContent = 'Vérifier le réglage'; }
+    }
+
+    function onPermission(state) {
+      if (state === 'granted') {
+        accept.disabled = true;
+        activate(dialog.getAttribute('data-push-key')).then(function () {
+          remember(dialog);
+          close();
+          toast('Notifications activées sur cet appareil', 'success');
+        }).catch(function () {
+          accept.disabled = false;
+          toast('Activation impossible sur cet appareil (push indisponible).', 'error');
+        });
+      } else if (state === 'denied') {
+        showBlocked();
+        toast('Notifications refusées dans le navigateur.', 'error');
+      } else {
+        toast('Demande fermée : vous pourrez l\'accepter plus tard.');
+      }
+    }
+
+    if (dismissed || alreadyAsked) { dialog.remove(); return; }
+    if (!supported()) {
+      // iPhone/iPad : le push n'existe que depuis l'application installée sur l'écran d'accueil.
+      if (!(isIOS() && !isStandalone())) { dialog.remove(); return; }
+      if (ios) { ios.hidden = false; }
+      if (accept) { accept.hidden = true; }
+    } else if (Notification.permission === 'granted') {
+      dialog.remove();
+      return;
+    } else if (Notification.permission === 'denied') {
+      showBlocked();
+    }
+
+    if (accept) {
+      accept.addEventListener('click', function () {
+        if (Notification.permission === 'denied') {
+          // Le navigateur ne redemandera rien : le réglage se change dans ses options, puis reload.
+          toast('Les notifications sont toujours bloquées dans le navigateur.', 'error');
+          return;
+        }
+        requestPermission(onPermission);
+      });
+    }
+    if (later) {
+      later.addEventListener('click', postpone);
+    }
+    dialog.addEventListener('cancel', postpone);
+
+    setTimeout(function () {
+      if (dialog.open || document.querySelector('dialog[open]')) { return; }
+      if (typeof dialog.showModal === 'function') { dialog.showModal(); }
+      else { dialog.setAttribute('open', ''); }
+    }, 900);
+  }
+
+  document.addEventListener('click', function (event) {
+    if (!event.target.closest('[data-request-push]')) { return; }
+    if (!('Notification' in window)) { toast('Ce navigateur ne gère pas les notifications.', 'error'); return; }
+    requestPermission(function (state) {
+      if (state !== 'granted') {
+        toast('Notifications refusées : vous garderez le badge et l\'e-mail.', 'error');
+        return;
+      }
+      if (!supported()) { toast('Push indisponible sur ce navigateur.', 'error'); return; }
+      fetchKey().then(activate).then(function () {
+        toast('Notifications activées sur cet appareil', 'success');
+      }).catch(function () {
+        toast('Abonnement impossible (clés VAPID absentes ?).', 'error');
+      });
+    });
+  });
+
+  window.mdlPush = { sync: sync, activate: activate };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { initPrompt(); sync(); });
+  } else {
+    initPrompt();
+    sync();
+  }
 })();
 
 /* ---------------------------------------------------------------- glisser-déposer */

@@ -10,11 +10,13 @@
 <div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Membre</th><th>Appareil</th><th>Étiqueté</th><th>Dernier succès</th><th>Échecs</th><th>État</th></tr></thead>
 <tbody>{% for device in devices %}<tr><td>{{ device.user.get_full_name|default:device.user.email }}</td>
-<td class="small">{{ device.ua|truncatechars:48 }}</td><td>{{ device.label|default:"—" }}</td>
+<td class="small">{{ device.ua|truncatechars:48 }}{% if device.last_error %}<div class="muted">{{ device.last_error }}</div>{% endif %}</td><td>{{ device.label|default:"—" }}</td>
 <td>{{ device.last_success|date_fr:"%d/%m %H:%M"|default:"—" }}</td><td>{{ device.failures }}</td>
 <td>{% if device.disabled %}{% status_badge "failed" "désactivé" %}{% else %}{% status_badge "active" "actif" %}{% endif %}</td></tr>
 {% empty %}<tr><td colspan="6">{% include "partials/_empty.html" with text="Aucun appareil abonné : chaque membre doit installer l'application puis autoriser les notifications." %}</td></tr>{% endfor %}</tbody>
-</table></div></div></div>
+</table></div></div>
+<div class="card-foot"><p class="small muted">Un appareil « désactivé » est réactivé tout seul à la prochaine ouverture de
+l'application depuis cet appareil (le navigateur renvoie son abonnement). La dernière erreur rencontrée est affichée sous le nom de l'appareil.</p></div></div>
 <div class="card"><div class="card-head"><h3>Installer sur iPhone</h3></div>
 <div class="card-body"><p class="small">iOS ≥ 16.4 requis : ouvrir le site dans <strong>Safari</strong> → bouton <strong>Partager</strong> → <strong>Sur l'écran d'accueil</strong>, puis autoriser les notifications depuis l'icône installée. Sans cela, les membres gardent le badge dans l'app et l'e-mail.</p></div></div>
 {% endblock %}

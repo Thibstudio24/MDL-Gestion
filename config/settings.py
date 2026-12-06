@@ -158,6 +158,7 @@ TEMPLATES = [
                 "core.context_processors.association",
                 "core.context_processors.theme",
                 "core.context_processors.nav",
+                "core.context_processors.push_prompt",
             ],
             "builtins": ["core.templatetags.ui"],
         },

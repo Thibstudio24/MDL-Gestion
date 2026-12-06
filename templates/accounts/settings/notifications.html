@@ -23,10 +23,17 @@
 <button type="button" class="btn btn-ghost btn-sm" data-request-push>S'abonner sur cet appareil</button>
 <form method="post" action="/notifications/test/">{% csrf_token %}<button class="btn btn-ghost btn-sm">Envoyer une notification de test</button></form></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Appareil</th><th>Étiquette</th><th>Dernier succès</th><th>Échecs</th><th></th></tr></thead>
-<tbody>{% for device in devices %}<tr><td class="small">{{ device.ua|truncatechars:44 }}</td><td>{{ device.label|default:"—" }}</td>
+<thead><tr><th>Appareil</th><th>Étiquette</th><th>Dernier succès</th><th>Échecs</th><th>État</th><th></th></tr></thead>
+<tbody>{% for device in devices %}<tr><td class="small">{{ device.ua|truncatechars:44 }}{% if device.last_error %}<div class="muted">{{ device.last_error }}</div>{% endif %}</td><td>{{ device.label|default:"—" }}</td>
 <td>{{ device.last_success|date_fr:"%d/%m %H:%M"|default:"—" }}</td><td>{{ device.failures }}</td>
+<td>{% if device.disabled %}{% status_badge "failed" "désactivé" %}{% else %}{% status_badge "active" "actif" %}{% endif %}</td>
 <td class="right"><form method="post" action="/notifications/desabonner/">{% csrf_token %}<input type="hidden" name="endpoint" value="{{ device.endpoint }}"><button class="btn btn-ghost btn-sm">Retirer</button></form></td></tr>
-{% empty %}<tr><td colspan="5">{% include "partials/_empty.html" with text="Aucun appareil abonné sur ce compte." %}</td></tr>{% endfor %}</tbody>
-</table></div></div></div>
+{% empty %}<tr><td colspan="6">{% include "partials/_empty.html" with text="Aucun appareil abonné sur ce compte." %}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<div class="card-foot"><p class="small muted">Un appareil « désactivé » (abonnement expiré ou refusé) est réactivé tout seul
+à la prochaine ouverture de l'application depuis cet appareil. La dernière erreur rencontrée est affichée sous le nom de l'appareil.</p>
+{% if user.push_prompt_dismissed %}<form method="post" action="/notifications/push/rappel/" class="form-row">{% csrf_token %}
+<input type="hidden" name="ne_plus_rappeler" value="0">
+<span class="small">La fenêtre d'activation des notifications est masquée sur votre compte.</span>
+<button class="btn btn-ghost btn-sm">Me la reproposer</button></form>{% endif %}</div></div>
 {% endblock %}

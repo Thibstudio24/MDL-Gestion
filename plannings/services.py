@@ -252,6 +252,42 @@ def send_reminder(campaign, actor=None) -> int:
     return len(pending)
 
 
+def postpone_deadline(campaign, new_date, actor=None, notify_pending: bool = True,
+                      reopen: bool = False) -> dict[str, Any]:
+    """Décale la date butoir (clôture des réponses) d'une campagne de planning.
+
+    Une campagne clôturée n'est rouverte que si l'administration le demande
+    explicitement : sinon les membres ne pourraient pas profiter du délai.
+    """
+    today = timezone.localdate()
+    if new_date < campaign.start_date:
+        raise ValueError("La date butoir ne peut pas précéder l'ouverture des réponses.")
+    if new_date < today:
+        raise ValueError("La nouvelle date butoir ne peut pas être dans le passé.")
+    previous = campaign.end_date
+    if new_date == previous and not campaign.closed:
+        raise ValueError("La date butoir est déjà au %s." % previous.strftime("%d/%m/%Y"))
+    campaign.end_date = new_date
+    fields = ["end_date"]
+    reopened = False
+    if campaign.closed and reopen:
+        campaign.closed = False
+        fields.append("closed")
+        reopened = True
+    campaign.save(update_fields=fields)
+    pending = pending_members(campaign) if (notify_pending and campaign.published) else []
+    if pending:
+        notifications.notify_many(pending, "campaign_deadline", "Planning : date butoir décalée",
+                                   "Vous avez jusqu'au %s pour indiquer vos disponibilités pour %s." % (
+                                       new_date.strftime("%d/%m/%Y"), campaign.label),
+                                   url="/planning/%d/" % campaign.pk)
+    audit.log(actor, "planning.deadline_postponed", "planning_salle", campaign,
+              "Date butoir : %s → %s%s" % (previous.strftime("%d/%m/%Y"), new_date.strftime("%d/%m/%Y"),
+                                           " (campagne rouverte)" if reopened else ""),
+              previous={"date_butoir": previous.isoformat()}, current={"date_butoir": new_date.isoformat()})
+    return {"previous": previous, "date": new_date, "reopened": reopened, "notified": len(pending)}
+
+
 def close_expired_campaigns(today=None) -> int:
     """Le cron clôture les campagnes dont la date de réponse est passée."""
     from plannings.models import Campaign

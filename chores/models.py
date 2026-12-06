@@ -26,6 +26,8 @@ class Campaign(models.Model):
     start_date = models.DateField(_("début de la semaine"))
     end_date = models.DateField(_("fin de la semaine"))
     deadline = models.DateField(_("date limite de réponse"), null=True, blank=True)
+    roles = models.ManyToManyField("accounts.Role", blank=True, related_name="chore_campaigns",
+                                   verbose_name=_("rôles concernés"))
     published = models.BooleanField(_("publiée"), default=False)
     closed = models.BooleanField(_("clôturée"), default=False)
     reminder_sent_at = models.DateTimeField(_("rappel envoyé le"), null=True, blank=True)
@@ -42,9 +44,26 @@ class Campaign(models.Model):
         return self.label
 
     @property
+    def response_deadline(self):
+        """Date butoir des réponses : la date limite si elle est posée, sinon la fin de semaine."""
+        return self.deadline or self.end_date
+
+    @property
     def is_open(self) -> bool:
         today = timezone.localdate()
-        return self.published and not self.closed and today <= (self.deadline or self.end_date)
+        return self.published and not self.closed and today <= self.response_deadline
+
+    def concerns(self, user) -> bool:
+        """La campagne concerne-t-elle ce membre ? Aucun rôle coché = tous les membres."""
+        role_ids = {role.pk for role in self.roles.all()}
+        if not role_ids:
+            return True
+        return getattr(user, "role_id", None) in role_ids
+
+    @property
+    def roles_label(self) -> str:
+        names = [role.name for role in self.roles.all()]
+        return ", ".join(names) if names else str(_("tous les rôles"))
 
 
 class Task(models.Model):
