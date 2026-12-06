@@ -480,6 +480,17 @@ table.avail-grid tr.is-evening th[scope=row] { font-style: italic; }
 .modal::backdrop { background: rgba(15, 20, 26, .45); }
 .modal h3 { margin-top: 0; }
 
+/* Fenêtre d'activation des notifications (ouverte à l'ouverture de l'application). */
+.push-prompt { max-width: 480px; }
+.push-prompt p { margin: 0 0 10px; }
+.push-prompt .alert { margin-bottom: 12px; }
+.push-prompt .btn-row { justify-content: flex-end; margin-top: 14px; }
+
+/* Liste de cases à cocher (rôles concernés par une campagne). */
+.check-grid { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.check-grid > div { display: flex; align-items: center; gap: 6px; }
+.check-grid label { display: inline-flex; align-items: center; gap: 6px; }
+
 /* ------------------------------------------- acceptation obligatoire de la charte */
 body.has-charte-gate { overflow: hidden; }
 .charte-gate {

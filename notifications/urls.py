@@ -13,6 +13,8 @@ urlpatterns = [
     path("tout-marquer-lu/", views.mark_all, name="mark_all"),
     path("vapid/", views.vapid, name="vapid"),
     path("push/abonner/", views.subscribe_device, name="subscribe"),
+    path("push/etat/", views.device_state, name="device_state"),
+    path("push/rappel/", views.prompt_dismiss, name="prompt_dismiss"),
     path("desabonner/", views.unsubscribe_device, name="unsubscribe"),
     path("test/", views.test_push, name="test"),
 ]

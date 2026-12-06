@@ -50,6 +50,7 @@
     <button type="button" class="btn btn-ghost" data-install-dismiss>Plus tard</button>
   </div>
 </div>
+{% block push_prompt %}{% if push_prompt %}{% include "partials/_push_prompt.html" %}{% endif %}{% endblock %}
 <script src="{% static_path 'js/app.js' %}" defer></script>
 {% block scripts %}{% endblock %}
 </body>

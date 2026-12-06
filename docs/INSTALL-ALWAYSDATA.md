@@ -157,3 +157,17 @@ Chaque membre ouvre l'application puis :
   notifications depuis l'icône installée.
 
 Sans installation, les membres reçoivent un badge dans l'application et un e-mail.
+
+**La fenêtre d'activation** : à l'ouverture de l'application, tout appareil qui n'a pas encore
+accepté les notifications voit une fenêtre « Activer les notifications ». « Activer les
+notifications » déclenche la demande du navigateur puis enregistre l'appareil. « Plus tard » la
+ferme sans rien changer : elle revient à la prochaine ouverture. Cocher **« Ne plus me le
+rappeler »** avant de la fermer la masque définitivement pour ce compte (le choix est mémorisé
+par le serveur ; « Mes réglages → Notifications & e-mails » permet de se la faire reproposer).
+Si le navigateur a bloqué les notifications, la fenêtre explique comment les autoriser.
+
+**Réparation automatique** : quand la permission est déjà accordée, l'application vérifie à
+chaque ouverture que l'appareil est bien enregistré et que sa clé est toujours celle du serveur.
+Un abonnement absent, expiré, désactivé ou créé avec d'anciennes clés VAPID est recréé et
+renvoyé sans aucune action du membre (« Notifications réactivées sur cet appareil »). Le
+service worker fait de même quand le navigateur renouvelle l'abonnement en arrière-plan.

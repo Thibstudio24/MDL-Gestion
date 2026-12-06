@@ -113,6 +113,42 @@ Première version livrée d'un bloc.
 * `pillow` est déclaré explicitement dans `requirements.txt` (il était déjà installé avec
   reportlab).
 
+### Rôles du ménage, notifications push et date butoir
+* **Choisir les rôles concernés par une campagne de ménage.** Une campagne porte désormais une
+  liste de rôles (`Campaign.roles`) : cochés à la création, modifiables ensuite dans la carte
+  « Rôles concernés » de la fiche de campagne. Sans aucun rôle coché, elle concerne tous les
+  membres actifs, comme avant. Un membre dont le rôle n'est pas coché voit « Cette campagne ne
+  concerne pas votre rôle » : il ne peut ni répondre, ni déclarer ses préférences, et ne reçoit
+  aucune tâche. « Qui n'a pas répondu ? », l'attribution, les rappels et le réarrangement ne
+  visent que les membres concernés ; changer les rôles après publication ne touche pas les tâches
+  déjà attribuées. Journalisé (`chores.roles_updated`).
+* **Notifications : une fenêtre d'activation dès l'ouverture de l'application.** Tout appareil
+  dont le navigateur n'a pas encore accordé les notifications voit, à l'ouverture, une fenêtre
+  « Activer les notifications » : un bouton déclenche la demande du navigateur puis enregistre
+  l'appareil, « Plus tard » la ferme sans rien changer, et la case **« Ne plus me le rappeler »**
+  la masque pour ce compte (choix mémorisé côté serveur, reproposable depuis « Mes réglages →
+  Notifications & e-mails »). Si le navigateur a bloqué les notifications, la fenêtre explique
+  comment les autoriser ; sur iPhone et iPad elle rappelle qu'il faut d'abord installer
+  l'application sur l'écran d'accueil. Elle n'apparaît pas sur l'écran « Bienvenue », qui propose
+  déjà le réglage, ni quand le push n'est pas configuré.
+* **Notifications : les appareils qui ne recevaient rien sont réparés tout seuls.** À chaque
+  ouverture, si la permission est déjà accordée, l'application compare l'abonnement du navigateur
+  à celui du serveur : un abonnement absent, expiré, désactivé ou créé avec d'anciennes clés VAPID
+  est recréé avec la clé courante et renvoyé (« Notifications réactivées sur cet appareil »). Le
+  service worker gère aussi `pushsubscriptionchange` (renouvellement par le navigateur) et renvoie
+  le nouvel abonnement. Côté serveur, un appareil n'est plus désactivé au bout de 5 pannes
+  temporaires mais seulement sur un refus définitif du service de push (404/410, 400/401/403) ou
+  après 10 pannes ; chaque envoi a un délai maximal de 10 s, la dernière erreur est conservée et
+  affichée dans « Mes réglages → Notifications & e-mails » et dans Réglages → PWA & push. Deux
+  notifications rapprochées ne s'effacent plus l'une l'autre (étiquette unique), et l'affichage
+  retombe sur une notification sans image si une icône ne charge pas.
+* **Décaler la date butoir d'une campagne de salle ou de ménage.** Une carte « Date butoir » sur
+  la fiche de chaque campagne permet de fixer une nouvelle date (boutons « + 1 jour », « + 3
+  jours », « + 7 jours »), de prévenir les membres qui n'ont pas encore répondu et, si la campagne
+  était clôturée, de la rouvrir. Pour le ménage, la date limite est enregistrée sur la campagne et
+  une date butoir décalée au-delà de la semaine laisse la campagne ouverte jusqu'à elle. Journalisé
+  (`planning.deadline_postponed`, `chores.deadline_postponed`).
+
 ### Modules métier
 * Documents : catégories, dossiers (2 niveaux), versions (3 conservées), corbeille 30 jours,
   quota avec alertes 80/95 %, verrouillage en lecture, médias servis par une vue privée.

@@ -45,6 +45,7 @@ class PushDevice(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
     last_success = models.DateTimeField(null=True, blank=True)
     failures = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(_("dernière erreur"), max_length=200, blank=True)
     disabled = models.BooleanField(_("désactivé"), default=False)
 
     class Meta:

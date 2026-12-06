@@ -150,3 +150,27 @@ def nav(request):
         unread_notifs = 0
     return {"nav_groups": groups, "nav_pending_interventions": pending, "nav_unread": unread,
             "nav_unread_notifs": unread_notifs}
+
+
+def push_prompt(request):
+    """Fenêtre d'activation des notifications, proposée à l'ouverture de l'application.
+
+    Elle n'est rendue que si le service push est configuré (clé publique VAPID)
+    et que le membre ne l'a pas fermée avec « ne plus me le rappeler ». Le
+    navigateur décide ensuite : la fenêtre ne s'ouvre que sur un appareil dont
+    la permission n'est pas encore accordée.
+    """
+    user = getattr(request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return {"push_prompt": None}
+    try:
+        if user.pref("push_prompt_dismissed", False):
+            return {"push_prompt": None}
+        from notifications.push import public_key
+
+        key = public_key()
+    except Exception:
+        key = ""
+    if not key:
+        return {"push_prompt": None}
+    return {"push_prompt": {"key": key}}

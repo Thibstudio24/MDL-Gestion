@@ -1,0 +1,20 @@
+{% comment %}Fenêtre d'activation des notifications : proposée à l'ouverture de l'application
+sur tout appareil dont la permission n'est pas encore accordée.{% endcomment %}
+<dialog class="modal push-prompt" id="push-prompt" aria-labelledby="push-prompt-titre" data-push-prompt data-push-key="{{ push_prompt.key }}" data-push-user="{{ user.pk }}">
+  <h3 id="push-prompt-titre">Activer les notifications</h3>
+  <p>Recevez une alerte sur cet appareil dès qu'un planning est publié, qu'une tâche de ménage
+    vous est attribuée ou qu'un message interne arrive.</p>
+  <div class="alert alert-warning" data-push-blocked hidden>
+    <div><strong>Les notifications sont bloquées pour ce site.</strong> Dans votre navigateur, ouvrez
+      les réglages du site (icône à gauche de l'adresse ou menu du navigateur), puis autorisez les
+      notifications. Revenez ensuite ici et appuyez sur « Vérifier le réglage ».</div>
+  </div>
+  <p class="small muted" data-push-ios hidden>Sur iPhone et iPad, l'application doit d'abord être
+    ajoutée à l'écran d'accueil (Safari → Partager → « Sur l'écran d'accueil ») : les notifications
+    s'activent ensuite depuis l'icône installée.</p>
+  <label class="checkbox-line"><input type="checkbox" data-push-never><span>Ne plus me le rappeler</span></label>
+  <div class="btn-row">
+    <button type="button" class="btn btn-ghost" data-push-later>Plus tard</button>
+    <button type="button" class="btn btn-primary" data-push-accept>Activer les notifications</button>
+  </div>
+</dialog>

@@ -46,6 +46,7 @@ def _loss_confirmation_text(count: int) -> str:
 def _detail_context(request, campaign, **extra) -> dict:
     """Contexte commun de la fiche de campagne (grille de réponses, couverture, outils)."""
     can_edit = permissions.can_edit(request.user, MODULE)
+    today = timezone.localdate()
     context = {
         "page_title": campaign.label, "campaign": campaign,
         "slots": list(Slot.objects.filter(campaign=campaign)),
@@ -53,6 +54,9 @@ def _detail_context(request, campaign, **extra) -> dict:
         "grid": services.answer_grid(campaign, request.user),
         "evening_start": evening_start(),
         "can_edit": can_edit,
+        "date_butoir": campaign.end_date,
+        "date_butoir_valeur": max(campaign.end_date, today),
+        "date_butoir_min": today,
         # « Consulter » suffit pour répondre : la grille est le seul écrit ouvert à ce niveau.
         "can_answer": campaign.is_open and permissions.can_view(request.user, MODULE),
         "generator_form": SlotGeneratorForm(campaign=campaign),
@@ -172,6 +176,35 @@ def close(request, pk):
     campaign = get_object_or_404(Campaign, pk=pk)
     services.close_campaign(campaign, request.user)
     messages.success(request, _("Campagne clôturée."))
+    return redirect("plannings:campaign_detail", pk=pk)
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def postpone(request, pk):
+    """Décale la date butoir (clôture des réponses) de la campagne."""
+    from datetime import date
+
+    campaign = get_object_or_404(Campaign, pk=pk)
+    try:
+        new_date = date.fromisoformat((request.POST.get("date_butoir") or "").strip())
+    except ValueError:
+        messages.error(request, _("Date invalide : choisissez une date dans le champ."))
+        return redirect("plannings:campaign_detail", pk=pk)
+    try:
+        result = services.postpone_deadline(
+            campaign, new_date, request.user,
+            notify_pending=request.POST.get("prevenir") == "on",
+            reopen=request.POST.get("rouvrir") == "on")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        message = _("Date butoir fixée au %(date)s.") % {"date": result["date"].strftime("%d/%m/%Y")}
+        if result["reopened"]:
+            message += " " + _("La campagne a été rouverte.")
+        if result["notified"]:
+            message += " " + _("%(nombre)s membre(s) sans réponse prévenu(s).") % {"nombre": result["notified"]}
+        messages.success(request, message)
     return redirect("plannings:campaign_detail", pk=pk)
 
 

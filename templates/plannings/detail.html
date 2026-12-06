@@ -16,6 +16,7 @@
 {% if not campaign.published %}<div class="alert alert-warning"><span>{% icon 'info' 18 %}</span>
 <div><strong>Brouillon.</strong> Les membres ne voient pas encore cette campagne : publiez-la pour ouvrir les réponses.</div></div>{% endif %}
 {% if campaign.closed %}<div class="alert alert-info"><span>{% icon 'lock' 18 %}</span><div><strong>Campagne clôturée.</strong> Les réponses ne sont plus modifiables.</div></div>{% endif %}
+{% if can_edit %}{% url 'plannings:postpone' campaign.pk as postpone_url %}{% include "partials/_deadline_form.html" with action=postpone_url %}{% endif %}
 {% if grid.rows %}
 <div class="card">
   <div class="card-head"><h3>Mes disponibilités</h3><span class="grow"></span>

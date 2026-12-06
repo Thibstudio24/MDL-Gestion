@@ -10,14 +10,23 @@ from audit import services as audit
 from notifications import services as notifications
 
 
-def missing_members(campaign) -> list:
-    """Membres actifs qui n'ont pas encore répondu à la campagne (les noms, pas un compte)."""
+def concerned_members(campaign):
+    """Membres actifs concernés par la campagne : ceux dont le rôle est coché, sinon tous."""
     from accounts.models import User
+
+    queryset = User.objects.filter(status="active")
+    role_ids = list(campaign.roles.values_list("pk", flat=True))
+    if role_ids:
+        queryset = queryset.filter(role_id__in=role_ids)
+    return queryset.order_by("last_name", "first_name")
+
+
+def missing_members(campaign) -> list:
+    """Membres actifs concernés qui n'ont pas encore répondu à la campagne (les noms, pas un compte)."""
     from chores.models import Response
 
     responded = Response.objects.filter(campaign=campaign).values_list("member_id", flat=True)
-    return list(User.objects.filter(status="active").exclude(pk__in=responded)
-                .order_by("last_name", "first_name"))
+    return list(concerned_members(campaign).exclude(pk__in=responded))
 
 
 def campaign_progress(campaign) -> dict[str, Any]:
@@ -75,12 +84,13 @@ def generate_assignments(campaign, actor, seed: int | None = None) -> int:
     from chores.models import Assignment, ChorePreference, Response
 
     tasks = ensure_tasks(campaign)
+    concerned = concerned_members(campaign)
+    concerned_ids = set(concerned.values_list("pk", flat=True))
+    # Un membre dont le rôle a été retiré de la campagne après sa réponse n'est plus volontaire.
     volunteers = [item.member for item in Response.objects.filter(campaign=campaign, choice="accept")
-                  .select_related("member")]
+                  .select_related("member") if item.member_id in concerned_ids]
     if not volunteers:
-        from accounts.models import User
-
-        volunteers = list(User.objects.filter(status="active"))
+        volunteers = list(concerned)
     if not volunteers:
         return 0
     prefs = {pref.member_id: pref for pref in ChorePreference.objects.filter(campaign=campaign)}
@@ -172,6 +182,8 @@ def save_response(member, campaign, choice: str, note: str = ""):
 
     if not campaign.is_open:
         raise ValueError("La campagne n'accepte plus de réponse.")
+    if not campaign.concerns(member):
+        raise ValueError("Cette campagne ne concerne pas votre rôle.")
     item, _created = Response.objects.update_or_create(campaign=campaign, member=member,
                                                        defaults={"choice": choice, "note": note[:240]})
     audit.log(member, "chores.response_saved", "planning_menage", item, "Réponse ménage : %s" % item)
@@ -198,12 +210,53 @@ def send_reminders(campaign=None) -> int:
     return total
 
 
+def postpone_deadline(campaign, new_date, actor=None, notify_pending: bool = True,
+                      reopen: bool = False) -> dict[str, Any]:
+    """Décale la date butoir des réponses d'une campagne de ménage.
+
+    La date limite est enregistrée sur la campagne (elle valait la fin de semaine
+    tant qu'elle n'était pas posée). Une campagne clôturée n'est rouverte que si
+    l'administration le demande explicitement.
+    """
+    today = timezone.localdate()
+    if new_date < today:
+        raise ValueError("La nouvelle date butoir ne peut pas être dans le passé.")
+    previous = campaign.response_deadline
+    if new_date == previous and not campaign.closed:
+        raise ValueError("La date butoir est déjà au %s." % previous.strftime("%d/%m/%Y"))
+    campaign.deadline = new_date
+    fields = ["deadline"]
+    reopened = False
+    if campaign.closed and reopen:
+        campaign.closed = False
+        fields.append("closed")
+        reopened = True
+    campaign.save(update_fields=fields)
+    pending = missing_members(campaign) if (notify_pending and campaign.published) else []
+    if pending:
+        notifications.notify_many(pending, "campaign_deadline", "Ménage : date butoir décalée",
+                                  "Vous avez jusqu'au %s pour répondre au ménage %s." % (
+                                      new_date.strftime("%d/%m/%Y"), campaign.label),
+                                  url="/menage/")
+    audit.log(actor, "chores.deadline_postponed", "planning_menage", campaign,
+              "Date butoir : %s → %s%s" % (previous.strftime("%d/%m/%Y"), new_date.strftime("%d/%m/%Y"),
+                                           " (campagne rouverte)" if reopened else ""),
+              previous={"date_butoir": previous.isoformat()}, current={"date_butoir": new_date.isoformat()})
+    return {"previous": previous, "date": new_date, "reopened": reopened, "notified": len(pending)}
+
+
 def close_expired_campaigns(today=None) -> int:
-    """Le cron clôture les campagnes de ménage dont la semaine est passée."""
+    """Le cron clôture les campagnes de ménage dont la semaine est passée.
+
+    Une date butoir décalée au-delà de la semaine les laisse ouvertes jusqu'à elle.
+    """
+    from django.db.models.functions import Coalesce
+
     from chores.models import Campaign
 
     today = today or timezone.localdate()
-    expired = Campaign.objects.filter(published=True, closed=False, end_date__lt=today)
+    expired = (Campaign.objects.filter(published=True, closed=False, end_date__lt=today)
+               .annotate(limite=Coalesce("deadline", "end_date")).filter(limite__lt=today))
     count = expired.count()
     expired.update(closed=True)
     return count

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from django import forms
 from django.contrib import messages
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -22,11 +23,12 @@ MODULE = "planning_menage"
 class CampaignForm(forms.ModelForm):
     class Meta:
         model = Campaign
-        fields = ["label", "description", "week", "start_date", "end_date", "deadline"]
+        fields = ["label", "description", "week", "start_date", "end_date", "deadline", "roles"]
         widgets = {"start_date": forms.DateInput(attrs={"type": "date"}),
                    "end_date": forms.DateInput(attrs={"type": "date"}),
                    "deadline": forms.DateInput(attrs={"type": "date"}),
-                   "description": forms.Textarea(attrs={"rows": 3})}
+                   "description": forms.Textarea(attrs={"rows": 3}),
+                   "roles": forms.CheckboxSelectMultiple(attrs={"class": "check-grid"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -34,15 +36,50 @@ class CampaignForm(forms.ModelForm):
         self.fields["start_date"].initial = today
         self.fields["end_date"].initial = today
         self.fields["deadline"].initial = today
+        _prepare_roles_field(self.fields["roles"])
+
+
+class CampaignRolesForm(forms.ModelForm):
+    """Rôles concernés par une campagne existante."""
+
+    class Meta:
+        model = Campaign
+        fields = ["roles"]
+        widgets = {"roles": forms.CheckboxSelectMultiple(attrs={"class": "check-grid"})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _prepare_roles_field(self.fields["roles"])
+
+
+def _prepare_roles_field(field) -> None:
+    from accounts.models import Role
+
+    field.queryset = Role.objects.order_by("order", "name")
+    field.label = _("Rôles concernés")
+    field.help_text = _("Ne cochez aucun rôle pour concerner tous les membres actifs.")
+    field.required = False
+
+
+def _campaign_for(user, today):
+    """Campagne à montrer au membre : d'abord une campagne ouverte qui le concerne."""
+    base = Campaign.objects.prefetch_related("roles")
+    ouvertes = list(base.filter(published=True, closed=False, start_date__lte=today)
+                    .order_by("-start_date")[:12])
+    for campaign in ouvertes:
+        if campaign.concerns(user):
+            return campaign
+    for campaign in list(base.order_by("-start_date")[:12]):
+        if campaign.concerns(user):
+            return campaign
+    return ouvertes[0] if ouvertes else base.order_by("-start_date").first()
 
 
 @module_required(MODULE)
 def chores_list(request):
     """Mes tâches de la semaine et ma réponse à la campagne en cours."""
     today = timezone.localdate()
-    campaign = (Campaign.objects.filter(published=True, closed=False, start_date__lte=today)
-                .order_by("-start_date").first()
-                or Campaign.objects.order_by("-start_date").first())
+    campaign = _campaign_for(request.user, today)
     mine = (Assignment.objects.filter(member=request.user).select_related("campaign")
             .order_by("-campaign__start_date", "weekday"))[:20]
     response = Response.objects.filter(campaign=campaign, member=request.user).first() if campaign else None
@@ -55,6 +92,7 @@ def chores_list(request):
         "pref": pref,
         "pref_days": pref.days_list if pref else [],
         "pref_refused": pref.refused_ids if pref else [],
+        "concerne": campaign.concerns(request.user) if campaign else False,
     })
 
 
@@ -109,7 +147,7 @@ def campaigns(request):
     if year is None:
         return noyau.aucune_annee(request)
     rows = [{"campaign": item, "progress": services.campaign_progress(item)}
-            for item in Campaign.objects.filter(year=year)]
+            for item in Campaign.objects.filter(year=year).prefetch_related("roles")]
     return render(request, "chores/campaigns.html", {
         "page_title": _("Campagnes de ménage"), "year": year, "rows": rows,
     })
@@ -126,8 +164,10 @@ def campaign_create(request):
         campaign.year = annee
         campaign.created_by = request.user
         campaign.save()
+        form.save_m2m()
         services.ensure_tasks(campaign)
-        audit.log(request.user, "chores.campaign_created", MODULE, campaign, "Campagne créée : %s" % campaign)
+        audit.log(request.user, "chores.campaign_created", MODULE, campaign,
+                  "Campagne créée : %s (rôles : %s)" % (campaign, campaign.roles_label))
         messages.success(request, _("Campagne créée. Publiez-la pour attribuer les tâches."))
         return redirect("chores:campaign_detail", pk=campaign.pk)
     return render(request, "chores/campaign_form.html", {"page_title": _("Nouvelle campagne"), "form": form})
@@ -137,19 +177,78 @@ def campaign_create(request):
 def campaign_detail(request, pk):
     from accounts.models import User
 
-    campaign = get_object_or_404(Campaign.objects.select_related("year"), pk=pk)
+    campaign = get_object_or_404(Campaign.objects.select_related("year").prefetch_related("roles"), pk=pk)
     prefs = list(ChorePreference.objects.filter(campaign=campaign).select_related("member"))
     refused_labels = {t.pk: t.label for t in campaign.tasks.all()}
     for pref in prefs:
         pref.refused_labels = [refused_labels.get(i, "#%s" % i) for i in pref.refused_ids]
+    assignments = Assignment.objects.filter(campaign=campaign).select_related("member")
+    # Réarrangement : les membres concernés par la campagne, plus ceux déjà attributaires.
+    concerned_ids = services.concerned_members(campaign).values_list("pk", flat=True)
+    assigned_ids = assignments.values_list("member_id", flat=True)
+    members = (User.objects.filter(status="active")
+               .filter(Q(pk__in=concerned_ids) | Q(pk__in=assigned_ids))
+               .order_by("last_name", "first_name"))
     return render(request, "chores/campaign_detail.html", {
         "page_title": campaign.label, "campaign": campaign,
         "progress": services.campaign_progress(campaign),
-        "assignments": Assignment.objects.filter(campaign=campaign).select_related("member"),
+        "assignments": assignments,
         "responses": Response.objects.filter(campaign=campaign).select_related("member"),
         "tasks": list(campaign.tasks.all()), "days": DAYS, "prefs": prefs,
-        "members": User.objects.filter(status="active").order_by("last_name", "first_name"),
+        "members": members,
+        "roles_form": CampaignRolesForm(instance=campaign),
+        "concerned_count": services.concerned_members(campaign).count(),
+        "date_butoir": campaign.response_deadline,
+        "date_butoir_valeur": max(campaign.response_deadline, timezone.localdate()),
+        "date_butoir_min": timezone.localdate(),
     })
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def campaign_roles(request, pk):
+    """Change les rôles concernés par une campagne (les attributions déjà faites ne bougent pas)."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    form = CampaignRolesForm(request.POST, instance=campaign)
+    if form.is_valid():
+        form.save()
+        audit.log(request.user, "chores.roles_updated", MODULE, campaign,
+                  "Rôles concernés : %s" % campaign.roles_label)
+        messages.success(request, _("Rôles enregistrés : %(nombre)s membre(s) actif(s) concerné(s). "
+                                    "Les tâches déjà attribuées ne changent pas.")
+                         % {"nombre": services.concerned_members(campaign).count()})
+    else:
+        messages.error(request, _("Rôles non enregistrés : %(errors)s") % {"errors": form.errors.as_text()})
+    return redirect("chores:campaign_detail", pk=pk)
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def postpone(request, pk):
+    """Décale la date butoir des réponses de la campagne."""
+    from datetime import date
+
+    campaign = get_object_or_404(Campaign, pk=pk)
+    try:
+        new_date = date.fromisoformat((request.POST.get("date_butoir") or "").strip())
+    except ValueError:
+        messages.error(request, _("Date invalide : choisissez une date dans le champ."))
+        return redirect("chores:campaign_detail", pk=pk)
+    try:
+        result = services.postpone_deadline(
+            campaign, new_date, request.user,
+            notify_pending=request.POST.get("prevenir") == "on",
+            reopen=request.POST.get("rouvrir") == "on")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        message = _("Date butoir fixée au %(date)s.") % {"date": result["date"].strftime("%d/%m/%Y")}
+        if result["reopened"]:
+            message += " " + _("La campagne a été rouverte.")
+        if result["notified"]:
+            message += " " + _("%(nombre)s membre(s) sans réponse prévenu(s).") % {"nombre": result["notified"]}
+        messages.success(request, message)
+    return redirect("chores:campaign_detail", pk=pk)
 
 
 @module_required(MODULE, edit=True)
@@ -261,6 +360,11 @@ def reassign(request, pk):
 
     assignment = get_object_or_404(Assignment, pk=pk)
     member = get_object_or_404(User, pk=request.POST.get("member"))
+    campaign = assignment.campaign
+    deja_attribue = Assignment.objects.filter(campaign=campaign, member=member).exists()
+    if not deja_attribue and not services.concerned_members(campaign).filter(pk=member.pk).exists():
+        messages.error(request, _("Ce membre n'est pas concerné par cette campagne."))
+        return redirect("chores:campaign_detail", pk=campaign.pk)
     try:
         weekday = int(request.POST.get("weekday") or assignment.weekday)
     except ValueError:
@@ -284,6 +388,9 @@ def reassign(request, pk):
 def save_prefs(request):
     """Le membre déclare ses jours disponibles et les tâches qu'il ne peut pas faire."""
     campaign = get_object_or_404(Campaign, pk=request.POST.get("campaign"))
+    if not campaign.concerns(request.user):
+        messages.error(request, _("Cette campagne ne concerne pas votre rôle."))
+        return redirect("chores:chores_list")
     days = [d for d in request.POST.getlist("days") if d.isdigit() and int(d) in dict(DAYS)]
     refused = [t for t in request.POST.getlist("refused") if t.isdigit()]
     ChorePreference.objects.update_or_create(

@@ -189,7 +189,9 @@ class TestGrille:
         assert [day["label"] for day in grid["days"]] == ["lundi", "mardi", "mercredi", "jeudi", "vendredi"]
         assert all(not cell["checked"] for row in grid["rows"] for cell in row["cells"])
         assert response.content.count(b'name="creneaux"') == len(slots)
-        assert b"checked" not in response.content
+        # Seule la grille est concernée : le formulaire « date butoir » a ses propres cases à cocher.
+        grille = response.content.split(b'<table class="data avail-grid">')[1].split(b"</table>")[0]
+        assert b"checked" not in grille
 
     def test_case_cochee_egale_disponible_et_decochee_indisponible(self, member_client, campaign, slots, member):
         response = self._post(member_client, campaign, checked=[slots[0].pk])
@@ -891,3 +893,113 @@ class TestMembresSansReponse:
         page = admin_client.get("/planning/").content.decode()
 
         assert "sans réponse" not in page
+
+
+class TestDateButoir:
+    """Décaler la date butoir (clôture des réponses) d'une campagne de planning."""
+
+    def test_decaler_la_date_butoir(self, campaign, member, admin):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from notifications.models import Notification
+
+        nouvelle = timezone.localdate() + timedelta(days=20)
+        result = services.postpone_deadline(campaign, nouvelle, admin)
+
+        campaign.refresh_from_db()
+        assert campaign.end_date == nouvelle
+        assert campaign.is_open is True
+        assert result["notified"] == services.pending_members(campaign).__len__()
+        notification = Notification.objects.get(kind="campaign_deadline", user=member)
+        assert nouvelle.strftime("%d/%m/%Y") in notification.body
+
+    def test_sans_prevenir_personne_nest_notifie(self, campaign, admin):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from notifications.models import Notification
+
+        services.postpone_deadline(campaign, timezone.localdate() + timedelta(days=15), admin,
+                                   notify_pending=False)
+        assert Notification.objects.filter(kind="campaign_deadline").count() == 0
+
+    def test_date_avant_l_ouverture_refusee(self, campaign, admin):
+        from datetime import timedelta
+
+        avant = campaign.end_date
+        with pytest.raises(ValueError):
+            services.postpone_deadline(campaign, campaign.start_date - timedelta(days=1), admin)
+        campaign.refresh_from_db()
+        assert campaign.end_date == avant
+
+    def test_date_dans_le_passe_refusee(self, campaign, admin):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        with pytest.raises(ValueError):
+            services.postpone_deadline(campaign, timezone.localdate() - timedelta(days=1), admin)
+
+    def test_campagne_cloturee_rouverte_seulement_si_demande(self, campaign, admin):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        nouvelle = timezone.localdate() + timedelta(days=9)
+        campaign.end_date = timezone.localdate() - timedelta(days=1)
+        campaign.closed = True
+        campaign.save()
+
+        services.postpone_deadline(campaign, nouvelle, admin, reopen=False)
+        campaign.refresh_from_db()
+        assert campaign.closed is True
+
+        result = services.postpone_deadline(campaign, nouvelle + timedelta(days=1), admin, reopen=True)
+        campaign.refresh_from_db()
+        assert campaign.closed is False and result["reopened"] is True
+        assert campaign.is_open is True
+
+    def test_vue_date_butoir(self, admin_client, campaign):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        nouvelle = timezone.localdate() + timedelta(days=18)
+        response = admin_client.post("/planning/%d/date-butoir/" % campaign.pk,
+                                     {"date_butoir": nouvelle.isoformat(), "prevenir": "on"}, follow=True)
+
+        assert response.status_code == 200
+        campaign.refresh_from_db()
+        assert campaign.end_date == nouvelle
+        assert any("Date butoir fixée" in str(message) for message in response.context["messages"])
+
+    def test_vue_date_butoir_refusee_sans_droit_modifier(self, viewer_client, campaign):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        avant = campaign.end_date
+        response = viewer_client.post("/planning/%d/date-butoir/" % campaign.pk,
+                                      {"date_butoir": (timezone.localdate() + timedelta(days=18)).isoformat()})
+
+        assert response.status_code == 403
+        campaign.refresh_from_db()
+        assert campaign.end_date == avant
+
+    def test_fiche_affiche_le_formulaire(self, admin_client, campaign):
+        page = admin_client.get("/planning/%d/" % campaign.pk).content.decode()
+
+        assert 'name="date_butoir"' in page
+        assert "Nouvelle date butoir" in page
+
+    def test_date_invalide_refusee_avec_message(self, admin_client, campaign):
+        avant = campaign.end_date
+        response = admin_client.post("/planning/%d/date-butoir/" % campaign.pk,
+                                     {"date_butoir": ""}, follow=True)
+
+        assert any("Date invalide" in str(message) for message in response.context["messages"])
+        campaign.refresh_from_db()
+        assert campaign.end_date == avant

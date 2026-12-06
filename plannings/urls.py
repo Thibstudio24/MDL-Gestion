@@ -14,6 +14,7 @@ urlpatterns = [
     path("<int:pk>/publier/", views.publish, name="publish"),
     path("<int:pk>/cloturer/", views.close, name="close"),
     path("<int:pk>/rappel/", views.remind, name="remind"),
+    path("<int:pk>/date-butoir/", views.postpone, name="postpone"),
     path("<int:pk>/supprimer/", views.delete, name="campaign_delete"),
     path("<int:pk>/creneaux/ajouter/", views.slot_add, name="slot_add"),
     path("<int:pk>/creneaux/generer/", views.slot_generate, name="slot_generate"),

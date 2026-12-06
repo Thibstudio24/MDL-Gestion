@@ -1,5 +1,7 @@
 {% extends "accounts/_bare.html" %}
 {% load ui %}
+{% comment %}L'écran « Bienvenue » propose déjà d'autoriser les notifications : pas de fenêtre en plus.{% endcomment %}
+{% block push_prompt %}{% endblock %}
 {% block auth_content %}
 <h3>Bienvenue {{ user.first_name|default:"" }} !</h3>
 <p class="small muted">Deux réglages avant de commencer.</p>
