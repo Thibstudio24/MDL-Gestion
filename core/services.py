@@ -373,7 +373,7 @@ def check_update(force: bool = False) -> dict:
         releases = response.json()
     except Exception as exc:
         return {"checked": False, "reason": str(exc)[:200]}
-    current = _semver(getattr(settings, "VERSION", "1.0.0"))
+    current = _semver(getattr(settings, "VERSION", "1.0.1"))
     best = None
     for release in releases or []:
         tag = release.get("tag_name", "")

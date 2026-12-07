@@ -42,7 +42,7 @@ _DEFAULTS = {
         "maintenance_message": "",
         "exclus_maintenance": [],
         "timezone": "Europe/Paris",
-        "version": "1.0.0",
+        "version": "1.0.1",
     },
     "securite": {
         "password_min_length": 10,

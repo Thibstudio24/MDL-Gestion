@@ -83,7 +83,7 @@ Le code va dans `~/www/`. **N'utilisez pas `~/admin/`** : ce répertoire apparti
 alwaysdata (configurations en lecture seule, journaux, temporaires, sauvegardes) et n'est
 pas destiné à recevoir vos fichiers.
 
-En SFTP (FileZilla, WinSCP…), envoyez `MDL-Gestion-v1.0.0.zip` dans `~/www/` puis
+En SFTP (FileZilla, WinSCP…), envoyez `MDL-Gestion-v1.0.1.zip` dans `~/www/` puis
 décompressez-le, ou bien en SSH :
 
 ```bash

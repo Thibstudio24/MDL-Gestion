@@ -221,7 +221,7 @@ self.addEventListener('notificationclick', (event) => {
 
 @never_cache
 def service_worker(request):
-    body = SERVICE_WORKER.replace("__VERSION__", getattr(settings, "VERSION", "1.0.0"))
+    body = SERVICE_WORKER.replace("__VERSION__", getattr(settings, "VERSION", "1.0.1"))
     response = HttpResponse(body, content_type="application/javascript; charset=utf-8")
     response["Service-Worker-Allowed"] = "/"
     return response

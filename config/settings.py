@@ -99,7 +99,7 @@ BASE_URL = cfg("app", "base_url", "", "MDL_BASE_URL")
 
 # L'application est servie en HTTPS uniquement (sous-domaine *.alwaysdata.net)
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 try:
     VERSION = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip() or VERSION
 except OSError:  # pragma: no cover
