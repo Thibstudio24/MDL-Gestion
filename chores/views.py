@@ -4,13 +4,15 @@ from __future__ import annotations
 from django import forms
 from django.contrib import messages
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
 from audit import services as audit
-from chores import services
+from chores import modele, services
 from chores.models import DAYS, Assignment, Campaign, ChorePreference, Response, Task
 from core import permissions
 from core import services as noyau
@@ -249,6 +251,54 @@ def postpone(request, pk):
         if result["notified"]:
             message += " " + _("%(nombre)s membre(s) sans réponse prévenu(s).") % {"nombre": result["notified"]}
         messages.success(request, message)
+    return redirect("chores:campaign_detail", pk=pk)
+
+
+@module_required(MODULE, edit=True)
+def modele_export(request, pk):
+    """Exporte le modèle CSV du planning : une ligne par tâche, avec son attribution."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    contenu = modele.export_csv(campaign)
+    audit.log(request.user, "chores.planning_exported", MODULE, campaign,
+              "Export du modèle CSV du planning", request=request)
+    response = HttpResponse(contenu, content_type="text/csv; charset=utf-8")
+    nom = slugify(campaign.label)[:40] or str(campaign.pk)
+    response["Content-Disposition"] = 'attachment; filename="modele-menage-%s.csv"' % nom
+    return response
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def modele_import(request, pk):
+    """Importe un modèle CSV modifié : le fichier devient le planning de la campagne."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    fichier = request.FILES.get("fichier")
+    if fichier is None:
+        messages.error(request, _("Choisissez un fichier CSV à importer."))
+        return redirect("chores:campaign_detail", pk=pk)
+    try:
+        rapport = modele.import_planning(campaign, modele.read_rows(fichier), request.user,
+                                         notifier=request.POST.get("prevenir") == "on")
+    except ValueError as exc:
+        problemes = exc.args[0] if exc.args and isinstance(exc.args[0], list) else [str(exc)]
+        for probleme in problemes[:8]:
+            messages.error(request, probleme)
+        if len(problemes) > 8:
+            messages.error(request, _("… et %(nombre)s autre(s) erreur(s).") % {"nombre": len(problemes) - 8})
+        return redirect("chores:campaign_detail", pk=pk)
+    messages.success(request, _(
+        "Planning importé : %(creees)s tâche(s) créée(s), %(conservees)s conservée(s), %(supprimees)s retirée(s) ; "
+        "%(attribuees)s attribution(s) créée(s) ou modifiée(s), %(retirees)s retirée(s).") % {
+            "creees": rapport["taches_creees"], "conservees": rapport["taches_conservees"],
+            "supprimees": rapport["taches_supprimees"],
+            "attribuees": rapport["attributions_creees"] + rapport["attributions_modifiees"],
+            "retirees": rapport["attributions_retirees"]})
+    if rapport["auto_attribuees"]:
+        messages.info(request, _("%(nombre)s tâche(s) laissée(s) sans membre ont été attribuée(s) "
+                                 "automatiquement.") % {"nombre": rapport["auto_attribuees"]})
+    if rapport["membres_prevenus"]:
+        messages.info(request, _("%(nombre)s membre(s) prévenu(s) dont %(emails)s par e-mail.") % {
+            "nombre": rapport["membres_prevenus"], "emails": rapport["emails"]})
     return redirect("chores:campaign_detail", pk=pk)
 
 

@@ -240,6 +240,20 @@ date butoir décalée au-delà de la semaine de ménage laisse la campagne ouver
 des membres qui n'ont ni accepté ni décliné ; la page de la campagne et le **Suivi** affichent
 une carte « Qui n'a pas répondu ? » avec les mêmes noms.
 
+**Relancer** : sur la page de **Suivi** d'une campagne publiée, le bouton prévient chaque membre
+dont la tâche n'est pas encore faite — notification dans l'application, push et e-mail — en
+rappelant la ou les tâches qui lui restent. Le rappel automatique du traitement horaire reste,
+lui, limité à l'application et ne part qu'une fois par jour.
+
+**Modèle CSV du planning** : la carte « Modèle CSV du planning » de la fiche de campagne exporte
+un fichier d'une ligne par tâche (`Tâche ; Jour ; Lieu ; Membre ; E-mail`) que vous modifiez
+dans un tableur puis réimportez. Le fichier fait foi : une ligne ajoutée crée une tâche, une
+ligne retirée la supprime, un membre, un jour ou un lieu modifié change l'attribution. C'est
+l'e-mail qui identifie le membre, à défaut son nom s'il n'y a pas d'homonyme. Si une ligne est
+invalide, rien n'est importé et les erreurs sont affichées. Les tâches déjà faites ou validées
+ne sont jamais modifiées. Sur une campagne publiée, une tâche laissée sans membre est attribuée
+automatiquement et les membres dont la tâche change sont prévenus (case à cocher).
+
 ## 22. Envoyer un message et relire les accusés
 
 Messages → **Nouvelle diffusion** : objet, corps (gras, italique, listes, titres, liens),
