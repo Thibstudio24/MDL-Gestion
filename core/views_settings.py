@@ -439,7 +439,7 @@ def _outbox_preview():
     try:
         from mail.models import Outbox
 
-        return Outbox.objects.order_by("-created_at")[:15]
+        return Outbox.objects.order_by("-queued_at")[:15]
     except Exception:
         return []
 

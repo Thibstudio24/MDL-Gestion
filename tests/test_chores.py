@@ -94,7 +94,54 @@ class TestRappelsEtPurges:
 
         services.generate_assignments(chore_campaign, admin)
         Notification.objects.all().delete()
-        assert services.send_reminders(chore_campaign) == 5
+        attendus = (Assignment.objects.filter(campaign=chore_campaign, status="todo")
+                    .values("member_id").distinct().count())
+        assert services.send_reminders(chore_campaign) == attendus
+        assert Notification.objects.filter(kind="menage_reminder").count() == attendus
+
+    def test_le_rappel_automatique_ne_part_qu_une_fois_par_jour(self, chore_campaign, member, admin):
+        """Le cron passe toutes les heures : ``reminder_sent_at`` empêche d'empiler les rappels."""
+        from django.utils import timezone
+
+        services.generate_assignments(chore_campaign, admin)
+        assert services.send_reminders(chore_campaign) >= 1
+        chore_campaign.refresh_from_db()
+        assert chore_campaign.reminder_sent_at is not None
+        assert services.send_reminders(chore_campaign) == 0
+        # Une fois le délai écoulé, le rappel repart.
+        chore_campaign.reminder_sent_at = timezone.now() - timezone.timedelta(hours=21)
+        chore_campaign.save(update_fields=["reminder_sent_at"])
+        assert services.send_reminders(chore_campaign) >= 1
+
+    def test_relance_manuelle_envoie_un_e_mail(self, chore_campaign, member, admin):
+        from mail.models import Outbox
+        from notifications.models import Notification
+
+        services.generate_assignments(chore_campaign, admin)
+        Notification.objects.all().delete()
+        Outbox.objects.all().delete()
+
+        report = services.relance(chore_campaign, admin)
+
+        assert report["membres"] >= 1 and report["email"] == report["membres"]
+        assert Notification.objects.filter(kind="menage_relance").count() == report["membres"]
+        assert Outbox.objects.filter(kind="menage_relance").count() == report["membres"]
+        chore_campaign.refresh_from_db()
+        assert chore_campaign.reminder_sent_at is not None
+
+    def test_relance_manuelle_sans_tache_en_attente(self, chore_campaign, admin):
+        assert services.relance(chore_campaign, admin) == {"membres": 0, "inapp": 0, "email": 0, "push": 0}
+
+    def test_vue_relance_annonce_les_e_mails(self, admin_client, chore_campaign, member, admin):
+        from mail.models import Outbox
+
+        services.generate_assignments(chore_campaign, admin)
+        Outbox.objects.all().delete()
+        response = admin_client.post("/menage/campagnes/%d/rappel/" % chore_campaign.pk, follow=True)
+
+        textes = [str(message) for message in response.context["messages"]]
+        assert any("Relance envoyée" in texte and "e-mail(s)" in texte for texte in textes)
+        assert Outbox.objects.filter(kind="menage_relance").exists()
 
     def test_cloture_des_semaines_passees(self, chore_campaign):
         from django.utils import timezone

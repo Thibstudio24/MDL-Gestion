@@ -1,11 +1,15 @@
 """Notifications : matrice événement × canaux, envoi in-app / e-mail / push, heures de silence."""
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from core.models import Setting
+
+logger = logging.getLogger("mdl")
 
 # Événements obligatoires non coupables.
 EVENTS = [
@@ -15,13 +19,15 @@ EVENTS = [
     {"key": "mail", "label": "Message interne reçu"},
     {"key": "mail_reminder", "label": "Relance d'un message non lu"},
     {"key": "campaign_open", "label": "Ouverture d'une campagne"},
-    {"key": "campaign_deadline", "label": "Clôture de campagne imminente"},
+    {"key": "campaign_deadline", "label": "Date butoir décalée"},
     {"key": "campaign_closed", "label": "Campagne clôturée"},
     {"key": "planning_published", "label": "Planning publié"},
+    {"key": "planning_reminder", "label": "Relance du planning (membres sans réponse)"},
     {"key": "swap_request", "label": "Demande d'échange"},
     {"key": "swap_answer", "label": "Réponse à une demande d'échange"},
     {"key": "menage_assigned", "label": "Ménage attribué"},
-    {"key": "menage_reminder", "label": "Rappel de ménage (la veille)"},
+    {"key": "menage_reminder", "label": "Rappel automatique de ménage (tâche en attente)"},
+    {"key": "menage_relance", "label": "Relance du ménage (tâches en attente)"},
     {"key": "menage_redo", "label": "Ménage à refaire"},
     {"key": "bilan_generated", "label": "Bilan généré"},
     {"key": "document_new", "label": "Nouveau document"},
@@ -35,8 +41,11 @@ EVENTS = [
 ]
 MANDATORY = {event["key"] for event in EVENTS if event.get("mandatory")}
 DEFAULT_MATRIX = {event["key"]: {"inapp": True, "email": False, "push": False} for event in EVENTS}
-for _key in ("invitation", "password_reset", "security", "mail", "menage_assigned", "bilan_generated",
-             "planning_published", "devhub_intervention"):
+# Événements déclenchés par une action explicite de l'administration : e-mail et push activés
+# par défaut, pour que la personne visée soit prévenue même sans ouvrir l'application.
+for _key in ("invitation", "password_reset", "security", "mail", "mail_reminder", "campaign_deadline",
+             "menage_assigned", "menage_relance", "bilan_generated", "planning_published",
+             "planning_reminder", "devhub_intervention"):
     DEFAULT_MATRIX[_key] = {"inapp": True, "email": True, "push": True}
 for _key in MANDATORY:
     DEFAULT_MATRIX[_key]["inapp"] = True
@@ -170,7 +179,8 @@ def notify(user, kind: str, title: str, body: str = "", *, url: str = "", level:
             queue_email(to_email=user.email, recipient_user=user, subject=title, text_body=corps,
                         kind=kind, notification=result)
             result["email"] = True
-        except Exception:
+        except Exception:  # noqa: BLE001 - une panne de file ne doit pas casser l'action métier
+            logger.exception("notification : e-mail non mis en file (événement %s, compte %s)", kind, user.pk)
             result["email"] = False
 
     if not quiet and "push" in wanted and (force or allowed.get("push")) and getattr(user, "push_enabled", True):
@@ -190,6 +200,55 @@ def notify_many(users, kind: str, title: str, body: str = "", **kwargs) -> int:
         notify(user, kind, title, body, **kwargs)
         count += 1
     return count
+
+
+def empty_report() -> dict[str, int]:
+    return {"membres": 0, "inapp": 0, "email": 0, "push": 0}
+
+
+def short_label(label: str, maximum: int = 60) -> str:
+    """Libellé raccourci pour un sujet d'e-mail ou de notification."""
+    label = (label or "").strip()
+    return label if len(label) <= maximum else label[:maximum - 1] + "…"
+
+
+def add_to_report(report: dict[str, int], result: dict) -> dict[str, int]:
+    """Ajoute le résultat d'un ``notify`` au bilan d'une action groupée."""
+    report["membres"] += 1
+    for channel in ("inapp", "email", "push"):
+        report[channel] += 1 if result.get(channel) else 0
+    return report
+
+
+def notify_report(users, kind: str, title: str, body: str = "", **kwargs) -> dict[str, int]:
+    """Comme ``notify_many``, mais renvoie ce qui est réellement parti, canal par canal."""
+    report = empty_report()
+    for user in users:
+        add_to_report(report, notify(user, kind, title, body, **kwargs))
+    return report
+
+
+def feedback(request, report: dict[str, int], *, succes: str, vide: str) -> None:
+    """Message de retour d'une action de notification : détail par canal, alerte si aucun e-mail.
+
+    ``succes`` est un format contenant ``%(nombre)s``. L'alerte « aucun e-mail » évite le
+    faux sentiment d'un envoi : la matrice, le SMTP, les heures de silence ou le refus
+    du membre peuvent avoir tout coupé.
+    """
+    from django.contrib import messages
+
+    if not report.get("membres"):
+        messages.info(request, vide)
+        return
+    messages.success(request, _("%(action)s : %(emails)s e-mail(s), %(app)s notification(s) dans l'app, "
+                               "%(push)s push.") % {"action": succes % {"nombre": report["membres"]},
+                                                    "emails": report["email"], "app": report["inapp"],
+                                                    "push": report["push"]})
+    if not report["email"]:
+        messages.warning(request, _(
+            "Aucun e-mail n'est parti : vérifiez le canal E-mail de cet événement dans Réglages → "
+            "Notifications, le SMTP dans Réglages → Envois, les heures de silence et le choix des "
+            "membres de ne plus recevoir d'e-mails."))
 
 
 def purge_notifications(days: int = 90, dry_run: bool = False) -> int:

@@ -38,8 +38,12 @@ def queue_email(*, to_email: str, recipient_user=None, subject: str, text_body: 
     if not reply_to:
         reply_to = _reply_to()
     depuis = timezone.now() - timedelta(minutes=10)
+    # Un courriel encore en file, en cours d'envoi ou déjà parti n'est pas dupliqué. Un
+    # courriel abandonné (« ignoré » SMTP coupé, « échec » après 5 tentatives) ne bloque
+    # pas une nouvelle tentative.
     item = Outbox.objects.filter(
         to_email__iexact=to_email[:254], subject=subject[:200], kind=kind[:20], queued_at__gte=depuis,
+        status__in=("queued", "sending", "sent"),
     ).order_by("-queued_at").first()
     if item is None:
         item = Outbox.objects.create(
@@ -189,13 +193,34 @@ def send_broadcast(broadcast, actor=None) -> int:
         broadcast.status = "sent"
         broadcast.sent_at = timezone.now()
         broadcast.save(update_fields=["status", "sent_at"])
+    # « Doublé par courriel » : la case de la diffusion fait foi. Un message important ou une
+    # alerte passe en force (même si la matrice coupe l'e-mail), sauf si la case est décochée.
+    forcer = bool(broadcast.notify_email) and broadcast.kind in ("important", "alert")
+    canaux = None if broadcast.notify_email else {"inapp", "push"}
     for member in members:
         notifications.notify(member, "mail", broadcast.subject, broadcast.body[:240],
                              url="/messages/%d/" % broadcast.pk,
                              level="danger" if broadcast.kind == "alert" else "info",
-                             force=broadcast.kind in ("important", "alert"))
+                             force=forcer, channels=canaux)
     audit.log(actor, "mail.broadcast_sent", "mail", broadcast, "Diffusion envoyée à %s membre(s)" % len(members))
     return len(members)
+
+
+def remind_unread(broadcast, actor=None) -> dict[str, int]:
+    """Relance les destinataires qui n'ont pas encore lu le message."""
+    from mail.models import Recipient
+    from notifications import services as notifications
+
+    unread = list(Recipient.objects.filter(broadcast=broadcast, read_at__isnull=True).select_related("user"))
+    report = notifications.empty_report()
+    for recipient in unread:
+        result = notifications.notify(recipient.user, "mail_reminder",
+                                      ("Rappel : %s" % broadcast.subject)[:160], broadcast.body[:240],
+                                      url="/messages/%d/" % broadcast.pk)
+        notifications.add_to_report(report, result)
+    audit.log(actor, "mail.reminder_sent", "mail", broadcast,
+              "Relance envoyée à %s non-lecteur(s) (%s e-mail(s))" % (report["membres"], report["email"]))
+    return report
 
 
 def send_scheduled(now=None) -> int:

@@ -12,6 +12,7 @@ urlpatterns = [
     path("admin/creer/", views.create, name="create"),
     path("admin/<int:pk>/", views.admin_detail, name="admin_detail"),
     path("admin/<int:pk>/envoyer/", views.send_now, name="send_now"),
+    path("admin/<int:pk>/relancer/", views.remind_unread, name="remind_unread"),
     path("admin/<int:pk>/annuler/", views.cancel, name="cancel"),
     path("admin/<int:pk>/programmer/", views.schedule, name="schedule"),
     path("admin/file/", views.outbox, name="outbox"),

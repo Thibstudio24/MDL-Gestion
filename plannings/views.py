@@ -20,6 +20,7 @@ from core import permissions
 from core import services as noyau
 from core.decorators import module_required
 from core.models import SchoolYear, Setting
+from notifications import services as notifications
 from plannings import services
 from plannings.forms import SlotForm, SlotGeneratorForm
 from plannings.models import DAYS, Availability, Campaign, Slot, evening_start
@@ -225,8 +226,11 @@ def delete(request, pk):
 @require_POST
 def remind(request, pk):
     campaign = get_object_or_404(Campaign, pk=pk)
-    count = services.send_reminder(campaign, request.user)
-    messages.success(request, _("Rappel envoyé à %(nombre)s membre(s).") % {"nombre": count})
+    report = services.send_reminder(campaign, request.user)
+    notifications.feedback(
+        request, report,
+        succes=_("Rappel envoyé à %(nombre)s membre(s)"),
+        vide=_("Tous les membres actifs ont déjà répondu : aucun rappel envoyé."))
     return redirect("plannings:campaign_detail", pk=pk)
 
 

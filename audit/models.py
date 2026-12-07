@@ -33,6 +33,7 @@ ACTIONS = [
     "chores.deadline_postponed", "chores.roles_updated",
     "chores.response_saved", "chores.generated", "chores.task_added", "chores.task_deleted",
     "chores.assignment_updated", "chores.assignment_validated", "chores.assignment_redo", "chores.proof_deleted",
+    "chores.reminder_sent", "chores.planning_exported", "chores.planning_imported",
     "mail.broadcast_created", "mail.broadcast_sent", "mail.broadcast_scheduled", "mail.broadcast_cancelled",
     "mail.reminder_sent", "mail.read", "mail.test_sent", "mail.outbox_drained",
     "settings.brand_updated", "settings.quota_updated", "settings.security_updated", "settings.smtp_updated",

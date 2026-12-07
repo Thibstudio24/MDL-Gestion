@@ -362,11 +362,51 @@ class TestPublication:
     def test_rappel_aux_seuls_non_repondants(self, campaign, slots, admin, member):
         services.publish(campaign, admin)
         services.save_availability(member, campaign, slots[0], True)
+        from mail.models import Outbox
         from notifications.models import Notification
 
         Notification.objects.all().delete()
-        assert services.send_reminder(campaign, admin) >= 1
-        assert not Notification.objects.filter(user=member, kind="campaign_deadline").exists()
+        Outbox.objects.all().delete()
+        report = services.send_reminder(campaign, admin)
+        assert report["membres"] >= 1 and report["email"] == report["membres"]
+        assert not Notification.objects.filter(user=member, kind="planning_reminder").exists()
+        # La relance passe par son propre événement : un e-mail part par membre sans réponse.
+        assert Outbox.objects.filter(kind="planning_reminder").count() == report["membres"]
+
+    def test_publication_envoie_un_e_mail_aux_membres(self, year, admin, member):
+        from mail.models import Outbox
+        from tests.factories import make_campaign
+
+        brouillon = make_campaign(year, label="Brouillon")
+        services.publish(brouillon, admin)
+
+        # La matrice décide des canaux : « Planning publié » a l'e-mail activé par défaut.
+        assert Outbox.objects.filter(kind="planning_published", to_email=member.email).exists()
+        assert not Outbox.objects.filter(kind="planning_published", to_email=admin.email).exists()
+
+    def test_relance_sans_repondant_n_envoie_rien(self, campaign, slots, admin, member):
+        from mail.models import Outbox
+        from notifications.models import Notification
+
+        services.publish(campaign, admin)
+        services.save_availability(member, campaign, slots[0], True)
+        services.save_availability(admin, campaign, slots[0], True)
+        Notification.objects.all().delete()
+        Outbox.objects.all().delete()
+
+        assert services.send_reminder(campaign, admin) == {"membres": 0, "inapp": 0, "email": 0, "push": 0}
+        assert Notification.objects.count() == 0 and Outbox.objects.count() == 0
+
+    def test_vue_relance_signale_l_absence_d_e_mail(self, admin_client, campaign, slots, admin, member):
+        """Si la matrice coupe l'e-mail, l'écran le dit au lieu d'annoncer un rappel parti."""
+        from core.models import Setting
+
+        Setting.set("notifications", "matrice", {"planning_reminder": {"inapp": True, "email": False, "push": False}})
+        response = admin_client.post("/planning/%d/rappel/" % campaign.pk, follow=True)
+
+        textes = [str(message) for message in response.context["messages"]]
+        assert any("Rappel envoyé" in texte for texte in textes)
+        assert any("Aucun e-mail" in texte for texte in textes)
 
     def test_cloture_automatique_des_campagnes_expirees(self, campaign, slots):
         campaign.published = True
@@ -883,7 +923,7 @@ class TestMembresSansReponse:
         for repondant in repondants:
             services.save_availability(repondant, campaign, slots[0], True)
 
-        assert services.send_reminder(campaign, admin) == 1
+        assert services.send_reminder(campaign, admin)["membres"] == 1
         assert list(Notification.objects.values_list("user_id", flat=True)) == [absent.pk]
 
     def test_une_campagne_brouillon_nannonce_pas_de_sans_reponse(self, admin_client, campaign, slots, member):

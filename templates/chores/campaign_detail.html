@@ -31,6 +31,19 @@ répondre et reçoivent les tâches. Ne cochez rien pour concerner tous les memb
 <label class="field"><span class="field-label">Jour</span><select name="weekday">{% for code, nom in days %}<option value="{{ code }}">{{ nom }}</option>{% endfor %}</select></label>
 <label class="field"><span class="field-label">Lieu</span><input type="text" name="zone" maxlength="120" value="Local MDL"></label>
 <button type="submit" class="btn btn-primary btn-sm">Ajouter la tâche</button></form></div></div>
+<div class="card"><div class="card-head"><h3>Modèle CSV du planning</h3><span class="grow"></span>
+<a class="btn btn-ghost btn-sm" href="{% url 'chores:modele_export' campaign.pk %}">{% icon 'download' 14 %} Exporter le modèle</a></div>
+<div class="card-body">
+<p class="small muted">Une ligne par tâche : <strong>Tâche ; Jour ; Lieu ; Membre ; E-mail</strong>. Exportez le modèle,
+modifiez-le dans un tableur (changez un membre, un jour, un lieu, ajoutez ou retirez une ligne), puis importez-le :
+le fichier devient le planning de la campagne. C'est l'e-mail qui identifie le membre. Si une ligne est invalide, rien
+n'est importé. Les tâches déjà faites ou validées ne sont jamais modifiées. Sur une campagne publiée, une tâche laissée
+sans membre est attribuée automatiquement et les membres ne sont prévenus que si la campagne est publiée.</p>
+<form method="post" action="{% url 'chores:modele_import' campaign.pk %}" enctype="multipart/form-data" class="form-row">{% csrf_token %}
+<label class="field grow"><span class="field-label">Fichier CSV</span><input type="file" name="fichier" accept=".csv,text/csv" required></label>
+<label class="checkbox-line"><input type="checkbox" name="prevenir" checked><span>Prévenir les membres dont la tâche change</span></label>
+<button type="submit" class="btn btn-primary btn-sm" data-confirm-click="Remplacer le planning de la campagne par ce fichier ?">Importer</button>
+</form></div></div>
 <div class="card"><div class="card-head"><h3>Tâches attribuées</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
 <thead><tr><th>Membre</th><th>Jour</th><th>Tâche</th><th>État</th><th>Fait le</th><th class="right">Réarranger</th></tr></thead>

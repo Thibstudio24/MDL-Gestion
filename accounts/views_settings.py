@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
@@ -30,6 +31,8 @@ from core.decorators import reauth_required
 from core.export import json_download, user_export
 from core.models import LegalDocument, Setting
 from core.rich import render as render_markdown
+
+logger = logging.getLogger("mdl")
 
 TABS = [
     ("profil", "Profil", "settings_me:settings_profile"),
@@ -78,8 +81,8 @@ def profile(request):
                                     subject="Votre adresse de connexion a changé",
                                     text_body="La nouvelle adresse de connexion du compte %s est %s." % (old, new_email),
                                     kind="security", urgent=True, immediat=True)
-                except Exception:
-                    pass
+                except Exception:  # noqa: BLE001 - le changement d'adresse reste acquis
+                    logger.exception("changement d'adresse : e-mail de confirmation non mis en file")
                 messages.success(request, _("Adresse mise à jour : un e-mail de confirmation part sur les deux boîtes."))
                 return redirect("settings_me:settings_profile")
     return render(request, "accounts/settings/profile.html", {
@@ -186,8 +189,8 @@ def security(request):
                     queue_email(to_email=user.email, recipient_user=user, subject="Un mot de passe a été changé",
                                 text_body="Le mot de passe de votre compte %s vient d'être modifié." % user.email,
                                 kind="security", urgent=True, immediat=True)
-                except Exception:
-                    pass
+                except Exception:  # noqa: BLE001 - le changement de mot de passe reste acquis
+                    logger.exception("changement de mot de passe : e-mail d'alerte non mis en file")
                 messages.success(request, _("Mot de passe mis à jour."))
                 return redirect("settings_me:settings_security")
     sessions = AccountSession.objects.filter(user=user, revoked_at__isnull=True).order_by("-last_seen")[:12]
