@@ -10,8 +10,9 @@ Règles de l'import :
   un jour ou un lieu modifié met la tâche à jour ;
 * rien n'est écrit si une ligne est invalide : la liste des erreurs est renvoyée ;
 * les attributions (qui fait quoi, quel jour) ne sont jamais touchées : elles se gèrent
-  avec « Publier et attribuer » et « Réarranger ». Une tâche déjà attribuée n'est donc
-  pas retirée, elle est conservée et signalée.
+  avec « Attribuer les tâches » et « Réarranger ». Une tâche déjà attribuée n'est donc
+  pas retirée, elle est conservée et signalée ; les réservations, le nombre de personnes
+  et le grand ménage d'une tâche existante sont conservés.
 """
 from __future__ import annotations
 

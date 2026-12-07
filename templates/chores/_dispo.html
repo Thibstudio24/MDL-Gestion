@@ -1,0 +1,11 @@
+{% load ui %}{% comment %}Disponibilités retenues pour le membre : lues dans le planning de la salle.{% endcomment %}
+<div class="alert alert-info"><span>{% icon 'info' 18 %}</span><div>
+{% if dispo.source == 'planning' %}
+D'après le planning de la salle « {{ dispo.planning.label }} » :
+{% if not dispo.a_repondu %}<strong>vous n'avez coché aucun créneau</strong> : vous n'êtes pas considéré(e) comme disponible.
+{% elif dispo.jours_labels %}vous êtes disponible {{ dispo.jours_labels|join:", " }}.{% else %}vous n'êtes disponible aucun jour.{% endif %}
+{% if campaign.grand_menage_defini %} Grand ménage ({{ campaign.grand_menage_label }}) : {% if dispo.grand_menage %}vous êtes disponible.{% else %}vous n'êtes pas disponible.{% endif %}{% endif %}
+{% else %}
+Aucun planning de la salle n'est publié pour cette année : les jours que vous déclarez ci-dessous font foi.
+{% endif %}
+</div></div>

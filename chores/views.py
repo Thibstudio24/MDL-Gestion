@@ -1,6 +1,8 @@
 """Vues du planning de ménage."""
 from __future__ import annotations
 
+from collections import Counter
+
 from django import forms
 from django.contrib import messages
 from django.db.models import Q
@@ -12,8 +14,9 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
 from audit import services as audit
+from chores import disponibilites as dispo
 from chores import modele, services
-from chores.models import DAYS, Assignment, Campaign, ChorePreference, Response, Task
+from chores.models import DAYS, MAX_REFUSALS, Assignment, Campaign, ChorePreference, Response, Task
 from core import permissions
 from core import services as noyau
 from core.decorators import module_required
@@ -27,9 +30,9 @@ class CampaignForm(forms.ModelForm):
     class Meta:
         model = Campaign
         fields = ["label", "description", "week", "start_date", "end_date", "deadline", "roles"]
-        widgets = {"start_date": forms.DateInput(attrs={"type": "date"}),
-                   "end_date": forms.DateInput(attrs={"type": "date"}),
-                   "deadline": forms.DateInput(attrs={"type": "date"}),
+        widgets = {"start_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+                   "end_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+                   "deadline": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
                    "description": forms.Textarea(attrs={"rows": 3}),
                    "roles": forms.CheckboxSelectMultiple(attrs={"class": "check-grid"})}
 
@@ -53,6 +56,85 @@ class CampaignRolesForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         _prepare_roles_field(self.fields["roles"])
+
+
+class TaskForm(forms.ModelForm):
+    """Une tâche de la campagne : jour, lieu, nombre de personnes, grand ménage, réservation."""
+
+    class Meta:
+        model = Task
+        fields = ["label", "weekday", "zone", "max_members", "grand_menage", "reserved_for"]
+        widgets = {"reserved_for": forms.CheckboxSelectMultiple(attrs={"class": "check-grid"})}
+
+    def __init__(self, *args, campaign, **kwargs):
+        super().__init__(*args, **kwargs)
+        from accounts.models import User
+
+        self.campaign = campaign
+        concerned_ids = services.concerned_members(campaign).values_list("pk", flat=True)
+        reserved = self.instance.reserved_for.values_list("pk", flat=True) if self.instance.pk else []
+        self.fields["reserved_for"].queryset = (
+            User.objects.filter(status="active")
+            .filter(Q(pk__in=concerned_ids) | Q(pk__in=reserved))
+            .order_by("last_name", "first_name"))
+        self.fields["reserved_for"].required = False
+        self.fields["reserved_for"].label = _("Réserver à ces personnes")
+        self.fields["reserved_for"].help_text = _(
+            "Ne cochez personne pour laisser la tâche ouverte à tous les membres concernés.")
+        self.fields["max_members"].required = False
+        self.fields["max_members"].min_value = 1
+        self.fields["max_members"].max_value = 20
+        self.fields["max_members"].help_text = _(
+            "Nombre de personnes qui peuvent recevoir cette tâche (1 = une seule).")
+        self.fields["grand_menage"].help_text = _(
+            "À cocher si la tâche se fait pendant le grand ménage : seuls les membres disponibles "
+            "sur sa plage pourront la recevoir.")
+
+    def clean_max_members(self):
+        return self.cleaned_data.get("max_members") or 1
+
+
+class GrandMenageForm(forms.ModelForm):
+    """Jour, heures et planning de la salle de référence du grand ménage."""
+
+    class Meta:
+        model = Campaign
+        fields = ["planning", "grand_menage_date", "grand_menage_debut", "grand_menage_fin"]
+        # ``format`` : un champ ``type="date"`` n'accepte que « AAAA-MM-JJ », pas le format français.
+        widgets = {"grand_menage_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+                   "grand_menage_debut": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+                   "grand_menage_fin": forms.TimeInput(format="%H:%M", attrs={"type": "time"})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from plannings.models import Campaign as PlanningCampaign
+
+        self.fields["planning"].queryset = (
+            PlanningCampaign.objects.filter(year_id=self.instance.year_id, published=True)
+            .order_by("-start_date"))
+        self.fields["planning"].required = False
+        self.fields["planning"].empty_label = _("Automatique : le plus récent publié de l'année")
+        self.fields["planning"].help_text = _(
+            "Les disponibilités des membres sont lues dans ce planning de la salle.")
+        for name in ("grand_menage_date", "grand_menage_debut", "grand_menage_fin"):
+            self.fields[name].required = False
+
+    def clean(self):
+        data = super().clean()
+        jour, debut, fin = (data.get("grand_menage_date"), data.get("grand_menage_debut"),
+                            data.get("grand_menage_fin"))
+        if bool(jour) != bool(debut) or bool(jour) != bool(fin):
+            raise forms.ValidationError(_(
+                "Indiquez le jour, l'heure de début et l'heure de fin du grand ménage, ou laissez les trois vides."))
+        if jour and debut and fin and fin <= debut:
+            self.add_error("grand_menage_fin", _("L'heure de fin doit suivre l'heure de début."))
+        return data
+
+
+def _form_errors(form) -> list[str]:
+    """Messages d'erreur d'un formulaire, prêts pour ``messages.error``."""
+    return ["%s %s" % (form.fields[name].label if name in form.fields else "", erreur)
+            for name, erreurs in form.errors.items() for erreur in erreurs]
 
 
 def _prepare_roles_field(field) -> None:
@@ -96,16 +178,21 @@ def chores_list(request):
         "pref_days": pref.days_list if pref else [],
         "pref_refused": pref.refused_ids if pref else [],
         "concerne": campaign.concerns(request.user) if campaign else False,
+        "dispo": dispo.resume_membre(campaign, request.user) if campaign else None,
+        "max_refusals": MAX_REFUSALS,
     })
 
 
 @module_required(MODULE)
 @require_POST
 def respond(request):
+    """Réponse du membre : participation, note, trois tâches refusées au plus (et jours, en secours)."""
     campaign = get_object_or_404(Campaign, pk=request.POST.get("campaign"))
     try:
-        services.save_response(request.user, campaign, request.POST.get("choice", "accept"),
-                               request.POST.get("note", ""))
+        services.repondre(
+            request.user, campaign, request.POST.get("choice", "accept"), request.POST.get("note", ""),
+            refused=request.POST.getlist("refused") if request.POST.get("avec_refus") else None,
+            days=request.POST.getlist("days") if request.POST.get("avec_jours") else None)
     except ValueError as exc:
         messages.error(request, str(exc))
         return redirect("chores:chores_list")
@@ -180,27 +267,46 @@ def campaign_create(request):
 def campaign_detail(request, pk):
     from accounts.models import User
 
-    campaign = get_object_or_404(Campaign.objects.select_related("year").prefetch_related("roles"), pk=pk)
-    prefs = list(ChorePreference.objects.filter(campaign=campaign).select_related("member"))
-    refused_labels = {t.pk: t.label for t in campaign.tasks.all()}
-    for pref in prefs:
-        pref.refused_labels = [refused_labels.get(i, "#%s" % i) for i in pref.refused_ids]
+    campaign = get_object_or_404(Campaign.objects.select_related("year", "planning").prefetch_related("roles"), pk=pk)
+    tasks = list(campaign.tasks.all().prefetch_related("reserved_for"))
     assignments = Assignment.objects.filter(campaign=campaign).select_related("member")
     # Réarrangement : les membres concernés par la campagne, plus ceux déjà attributaires.
-    concerned_ids = services.concerned_members(campaign).values_list("pk", flat=True)
-    assigned_ids = assignments.values_list("member_id", flat=True)
-    members = (User.objects.filter(status="active")
-               .filter(Q(pk__in=concerned_ids) | Q(pk__in=assigned_ids))
-               .order_by("last_name", "first_name"))
+    concerned = list(services.concerned_members(campaign))
+    concerned_ids = {membre.pk for membre in concerned}
+    assigned_ids = set(assignments.values_list("member_id", flat=True))
+    members = list(User.objects.filter(status="active")
+                   .filter(Q(pk__in=concerned_ids) | Q(pk__in=assigned_ids))
+                   .order_by("last_name", "first_name"))
+    responses = {item.member_id: item for item in Response.objects.filter(campaign=campaign)}
+    prefs = {pref.member_id: pref for pref in ChorePreference.objects.filter(campaign=campaign)}
+    labels = {tache.pk: tache.label for tache in tasks}
+    counts = Counter(assignments.values_list("member_id", flat=True))
+    par_tache = Counter(assignments.values_list("task_def_id", flat=True))
+    for tache in tasks:
+        tache.nb_attribues = par_tache.get(tache.pk, 0)
+        tache.reserved_names = [membre.get_full_name() or membre.email for membre in tache.reserved_for.all()]
+    dispos = dispo.disponibilites(campaign, members)
+    grand_menage = dispos["grand_menage"]
+    lignes = [{
+        "membre": membre,
+        "reponse": responses.get(membre.pk),
+        "jours_labels": [str(nom) for code, nom in DAYS if code in dispos["jours"].get(membre.pk, ())],
+        "grand_menage": None if grand_menage is None else bool(grand_menage.get(membre.pk, False)),
+        "refus": [labels.get(i, "#%s" % i) for i in (prefs[membre.pk].refused_ids if membre.pk in prefs else [])],
+        "taches": counts.get(membre.pk, 0),
+    } for membre in members]
     return render(request, "chores/campaign_detail.html", {
         "page_title": campaign.label, "campaign": campaign,
         "progress": services.campaign_progress(campaign),
         "assignments": assignments,
-        "responses": Response.objects.filter(campaign=campaign).select_related("member"),
-        "tasks": list(campaign.tasks.all()), "days": DAYS, "prefs": prefs,
+        "tasks": tasks, "days": DAYS, "lignes": lignes,
         "members": members,
         "roles_form": CampaignRolesForm(instance=campaign),
-        "concerned_count": services.concerned_members(campaign).count(),
+        "grand_menage_form": GrandMenageForm(instance=campaign),
+        "planning_reference": dispos["planning"],
+        "source_dispo": dispos["source"],
+        "non_attribuees": services.taches_non_attribuees(campaign) if campaign.published else [],
+        "concerned_count": len(concerned),
         "date_butoir": campaign.response_deadline,
         "date_butoir_valeur": max(campaign.response_deadline, timezone.localdate()),
         "date_butoir_min": timezone.localdate(),
@@ -313,9 +419,75 @@ def delete(request, pk):
 @module_required(MODULE, edit=True)
 @require_POST
 def publish(request, pk):
+    """Publie la campagne : les membres concernés sont invités à répondre."""
     campaign = get_object_or_404(Campaign, pk=pk)
     count = services.publish(campaign, request.user)
-    messages.success(request, _("%(nombre)s tâche(s) attribuée(s) et notifiée(s).") % {"nombre": count})
+    messages.success(request, _("Campagne publiée : %(nombre)s membre(s) invité(s) à répondre. "
+                                "Attribuez les tâches une fois les réponses closes.") % {"nombre": count})
+    return redirect("chores:campaign_detail", pk=pk)
+
+
+def _retour_attribution(request, campaign, rapport: dict, verbe: str) -> None:
+    """Messages de retour après une attribution : ce qui a été distribué, ce qui n'a pas pu l'être."""
+    if rapport["source"] == "declare":
+        messages.warning(request, _("Aucun planning de la salle publié pour cette année : les disponibilités "
+                                    "n'ont pas pu être vérifiées (ni les jours, ni le grand ménage)."))
+    if rapport["creees"]:
+        messages.success(request, _("%(nombre)s tâche(s) %(verbe)s(s) à %(membres)s membre(s).") % {
+            "nombre": rapport["creees"], "verbe": verbe,
+            "membres": len({item.member_id for item in rapport["assignments"]})})
+    else:
+        messages.info(request, _("Aucune tâche à attribuer : tout est déjà distribué, ou personne ne peut les faire."))
+    for row in rapport["non_attribuees"]:
+        messages.warning(request, _("« %(tache)s » n'a pas pu être attribuée : %(raison)s.") % {
+            "tache": row["tache"].label, "raison": row["raison"]})
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def assign(request, pk):
+    """Attribue les tâches encore libres et prévient les membres qui en reçoivent."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    try:
+        rapport = services.attribuer(campaign, request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("chores:campaign_detail", pk=pk)
+    services.notifier_attribution(campaign, rapport)
+    _retour_attribution(request, campaign, rapport, _("attribuée"))
+    return redirect("chores:campaign_detail", pk=pk)
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def reattribute(request, pk):
+    """Recalcule toute l'attribution : les tâches ni faites ni validées sont réattribuées."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    try:
+        rapport = services.reattribuer(campaign, request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("chores:campaign_detail", pk=pk)
+    services.notifier_attribution(campaign, rapport)
+    _retour_attribution(request, campaign, rapport, _("réattribuée"))
+    return redirect("chores:campaign_detail", pk=pk)
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def campaign_grand_menage(request, pk):
+    """Fixe le jour, les heures et le planning de la salle de référence du grand ménage."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    form = GrandMenageForm(request.POST, instance=campaign)
+    if form.is_valid():
+        services.definir_grand_menage(
+            campaign, form.cleaned_data["grand_menage_date"], form.cleaned_data["grand_menage_debut"],
+            form.cleaned_data["grand_menage_fin"], form.cleaned_data.get("planning"), request.user)
+        messages.success(request, _("Grand ménage enregistré : %(label)s.") % {
+            "label": campaign.grand_menage_label or _("aucun")})
+    else:
+        for erreur in _form_errors(form):
+            messages.error(request, erreur)
     return redirect("chores:campaign_detail", pk=pk)
 
 
@@ -364,25 +536,35 @@ def request_redo(request, pk):
     return redirect("chores:admin_tracking")
 
 @module_required(MODULE, edit=True)
-@require_POST
 def task_add(request, pk):
-    """L'administration choisit les tâches de la campagne (libellé, jour, lieu)."""
+    """L'administration ajoute une tâche à la campagne (jour, lieu, personnes, grand ménage, réservation)."""
     campaign = get_object_or_404(Campaign, pk=pk)
-    label = (request.POST.get("label") or "").strip()
-    if not label:
-        messages.error(request, _("Un libellé de tâche est requis."))
+    form = TaskForm(request.POST or None, campaign=campaign)
+    if request.method == "POST" and form.is_valid():
+        tache = form.save(commit=False)
+        tache.campaign = campaign
+        tache.save()
+        form.save_m2m()
+        audit.log(request.user, "chores.task_added", MODULE, campaign, "Tâche ajoutée : %s" % tache.label)
+        messages.success(request, _("Tâche ajoutée à la campagne."))
         return redirect("chores:campaign_detail", pk=pk)
-    try:
-        weekday = int(request.POST.get("weekday") or 1)
-    except ValueError:
-        weekday = 1
-    if weekday not in dict(DAYS):
-        weekday = 1
-    Task.objects.create(campaign=campaign, label=label[:160], weekday=weekday,
-                        zone=(request.POST.get("zone") or "Local MDL")[:120])
-    audit.log(request.user, "chores.task_added", MODULE, campaign, "Tâche ajoutée : %s" % label)
-    messages.success(request, _("Tâche ajoutée à la campagne."))
-    return redirect("chores:campaign_detail", pk=pk)
+    return render(request, "chores/task_form.html", {
+        "page_title": _("Nouvelle tâche"), "campaign": campaign, "form": form, "tache": None})
+
+
+@module_required(MODULE, edit=True)
+def task_edit(request, pk, task_pk):
+    """Modifie une tâche : libellé, jour, lieu, nombre de personnes, grand ménage, réservation."""
+    campaign = get_object_or_404(Campaign, pk=pk)
+    tache = get_object_or_404(Task, pk=task_pk, campaign=campaign)
+    form = TaskForm(request.POST or None, instance=tache, campaign=campaign)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        audit.log(request.user, "chores.task_updated", MODULE, campaign, "Tâche modifiée : %s" % tache.label)
+        messages.success(request, _("Tâche « %(tache)s » enregistrée.") % {"tache": tache.label})
+        return redirect("chores:campaign_detail", pk=pk)
+    return render(request, "chores/task_form.html", {
+        "page_title": _("Modifier la tâche"), "campaign": campaign, "form": form, "tache": tache})
 
 
 @module_required(MODULE, edit=True)
@@ -414,6 +596,10 @@ def reassign(request, pk):
     if not deja_attribue and not services.concerned_members(campaign).filter(pk=member.pk).exists():
         messages.error(request, _("Ce membre n'est pas concerné par cette campagne."))
         return redirect("chores:campaign_detail", pk=campaign.pk)
+    if (Assignment.objects.filter(campaign=campaign, task_def_id=assignment.task_def_id, member=member)
+            .exclude(pk=assignment.pk).exists()):
+        messages.error(request, _("Ce membre a déjà cette tâche."))
+        return redirect("chores:campaign_detail", pk=campaign.pk)
     try:
         weekday = int(request.POST.get("weekday") or assignment.weekday)
     except ValueError:
@@ -428,22 +614,7 @@ def reassign(request, pk):
               "Tâche réarrangée (%s → %s / %s)" % (avant, member, assignment.get_weekday_display()))
     messages.success(request, _("Tâche réattribuée à %(membre)s (%(jour)s).")
                      % {"membre": member.get_full_name() or member.email,
-                        "jour": assignment.get_weekday_display()})
+                        "jour": assignment.periode_label})
+    for avertissement in services.verifier_attribution(campaign, assignment.task_def, member, weekday):
+        messages.warning(request, _("Attention : %(avertissement)s.") % {"avertissement": avertissement})
     return redirect("chores:campaign_detail", pk=assignment.campaign_id)
-
-
-@module_required(MODULE)
-@require_POST
-def save_prefs(request):
-    """Le membre déclare ses jours disponibles et les tâches qu'il ne peut pas faire."""
-    campaign = get_object_or_404(Campaign, pk=request.POST.get("campaign"))
-    if not campaign.concerns(request.user):
-        messages.error(request, _("Cette campagne ne concerne pas votre rôle."))
-        return redirect("chores:chores_list")
-    days = [d for d in request.POST.getlist("days") if d.isdigit() and int(d) in dict(DAYS)]
-    refused = [t for t in request.POST.getlist("refused") if t.isdigit()]
-    ChorePreference.objects.update_or_create(
-        campaign=campaign, member=request.user,
-        defaults={"days": ",".join(days), "refused": ",".join(refused)})
-    messages.success(request, _("Préférences enregistrées : l'attribution en tiendra compte."))
-    return redirect("chores:chores_list")

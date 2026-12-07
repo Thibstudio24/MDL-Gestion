@@ -1,13 +1,20 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block content %}
+{% url 'chores:task_add' campaign.pk as task_add_url %}
 <div class="page-head"><div><h2 class="page-heading">{{ campaign.label }}</h2>
 <p class="page-help">{{ campaign.get_week_display }} · {{ campaign.start_date|date_fr }} → {{ campaign.end_date|date_fr }} · réponses jusqu'au {{ campaign.response_deadline|date_fr }} · {{ progress.done }}/{{ progress.total }} tâche(s) validée(s)</p></div>
-<div class="page-actions">{% if not campaign.published %}<form method="post" action="{% url 'chores:publish' campaign.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Publier et attribuer</button></form>
-{% else %}{% if not campaign.closed %}<form method="post" action="{% url 'chores:close' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" data-confirm-click="Clôturer la campagne ?">Clôturer</button></form>{% endif %}{% endif %}
+<div class="page-actions">{% if not campaign.published %}<form method="post" action="{% url 'chores:publish' campaign.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Publier (ouvrir aux réponses)</button></form>
+{% elif not campaign.closed %}<form method="post" action="{% url 'chores:assign' campaign.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Attribuer les tâches</button></form>
+{% if assignments %}<form method="post" action="{% url 'chores:reattribute' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" data-confirm-click="Recalculer toute l'attribution ? Les tâches ni faites ni validées seront réattribuées.">Réattribuer</button></form>{% endif %}
+<form method="post" action="{% url 'chores:close' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" data-confirm-click="Clôturer la campagne ?">Clôturer</button></form>{% endif %}
 <a class="btn btn-ghost btn-sm" href="{% url 'chores:admin_tracking' %}?campagne={{ campaign.pk }}">{% icon 'chart' 14 %} Suivi</a>
 <form method="post" action="{% url 'chores:campaign_delete' campaign.pk %}" style="display:inline">{% csrf_token %}
 <button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer cette campagne et les tâches attribuées ?">{% icon 'trash' 14 %} Supprimer</button></form></div></div>
+{% if not campaign.closed %}<div class="alert alert-info"><span>{% icon 'info' 18 %}</span><div>
+<strong>Comment ça marche :</strong> 1. publiez la campagne : les membres concernés répondent (J'accepte / Je ne peux pas, et les trois tâches qu'ils refusent) ;
+2. quand les réponses sont closes et que le planning de la salle est à jour, cliquez sur « Attribuer les tâches » : elles sont réparties entre les membres disponibles,
+en tenant compte des refus et des réservations. Une attribution ne modifie jamais les tâches déjà attribuées.</div></div>{% endif %}
 <div class="grid-2">
 <div class="card"><div class="card-head"><h3>Rôles concernés</h3><span class="grow"></span>
 <span class="small muted">{{ concerned_count }} membre(s) actif(s)</span></div>
@@ -19,51 +26,64 @@ répondre et reçoivent les tâches. Ne cochez rien pour concerner tous les memb
 <button type="submit" class="btn btn-primary btn-sm">Enregistrer les rôles</button></form></div></div>
 {% url 'chores:postpone' campaign.pk as postpone_url %}{% include "partials/_deadline_form.html" with action=postpone_url %}
 </div>
+<div class="card"><div class="card-head"><h3>Grand ménage et disponibilités</h3><span class="grow"></span>
+{% if campaign.grand_menage_defini %}<span class="badge badge-info">{{ campaign.grand_menage_label }}</span>{% endif %}</div>
+<div class="card-body">
+<p class="small muted">Les disponibilités viennent du <strong>planning de la salle</strong> : un membre est disponible un jour s'il y a coché au moins un créneau ce jour-là,
+et disponible au grand ménage s'il a coché un créneau qui chevauche sa plage. Une tâche marquée « grand ménage » n'est confiée qu'aux membres disponibles sur cette plage.
+{% if planning_reference %}Planning utilisé : <strong>{{ planning_reference.label }}</strong>{% if not campaign.planning_id %} (le plus récent publié de l'année){% endif %}.{% else %}<span class="badge badge-warning">Aucun planning de la salle publié cette année</span> les disponibilités ne peuvent pas être vérifiées.{% endif %}</p>
+<form method="post" action="{% url 'chores:campaign_grand_menage' campaign.pk %}">{% csrf_token %}
+<div class="form-grid">{% include "partials/_form.html" with form=grand_menage_form %}</div>
+<button type="submit" class="btn btn-primary btn-sm">Enregistrer le grand ménage</button></form></div></div>
 <div class="card"><div class="card-head"><h3>Tâches de la campagne</h3><span class="grow"></span>
+<a class="btn btn-ghost btn-sm" href="{% url 'chores:task_add' campaign.pk %}">{% icon 'plus' 14 %} Nouvelle tâche</a>
 <a class="btn btn-ghost btn-sm" href="{% url 'chores:modele_export' campaign.pk %}">{% icon 'download' 14 %} Exporter la liste (CSV)</a></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Jour</th><th>Tâche</th><th>Lieu</th><th class="right">Retirer</th></tr></thead>
-<tbody>{% for tache in tasks %}<tr><td>{{ tache.get_weekday_display|capfirst }}</td><td>{{ tache.label }}</td><td>{{ tache.zone }}</td>
-<td class="right"><form method="post" action="{% url 'chores:task_delete' tache.pk %}">{% csrf_token %}
+<thead><tr><th>Jour</th><th>Tâche</th><th>Lieu</th><th class="num">Personnes</th><th>Grand ménage</th><th>Réservée à</th><th class="right">Actions</th></tr></thead>
+<tbody>{% for tache in tasks %}<tr>
+<td>{% if tache.grand_menage %}<span class="badge badge-info">grand ménage</span>{% if campaign.grand_menage_defini %}<div class="small muted">{{ campaign.grand_menage_label }}</div>{% endif %}{% else %}{{ tache.get_weekday_display|capfirst }}{% endif %}</td>
+<td>{{ tache.label }}</td><td>{{ tache.zone }}</td>
+<td class="num">{{ tache.nb_attribues }}/{{ tache.max_members }}</td>
+<td>{% if tache.grand_menage %}oui{% else %}non{% endif %}</td>
+<td class="small">{% if tache.reserved_names %}{{ tache.reserved_names|join:", " }}{% else %}tout le monde{% endif %}</td>
+<td class="right nowrap"><a class="btn btn-ghost btn-sm" href="{% url 'chores:task_edit' campaign.pk tache.pk %}" title="Modifier cette tâche">{% icon 'edit' 14 %}</a>
+<form method="post" action="{% url 'chores:task_delete' tache.pk %}" style="display:inline">{% csrf_token %}
 <button class="btn btn-ghost btn-sm" data-confirm-click="Retirer cette tâche de la campagne ?">{% icon 'trash' 14 %}</button></form></td></tr>
-{% empty %}<tr><td colspan="4">{% include "partials/_empty.html" with text="Aucune tâche définie." %}</td></tr>{% endfor %}</tbody></table></div>
-<form method="post" action="{% url 'chores:task_add' campaign.pk %}" class="form-row" style="padding:10px 12px">{% csrf_token %}
-<label class="field"><span class="field-label">Nouvelle tâche</span><input type="text" name="label" maxlength="160" required></label>
-<label class="field"><span class="field-label">Jour</span><select name="weekday">{% for code, nom in days %}<option value="{{ code }}">{{ nom }}</option>{% endfor %}</select></label>
-<label class="field"><span class="field-label">Lieu</span><input type="text" name="zone" maxlength="120" value="Local MDL"></label>
-<button type="submit" class="btn btn-primary btn-sm">Ajouter la tâche</button></form>
+{% empty %}<tr><td colspan="7">{% include "partials/_empty.html" with text="Aucune tâche définie." action_url=task_add_url action_label="Nouvelle tâche" %}</td></tr>{% endfor %}</tbody></table></div>
 <form method="post" action="{% url 'chores:modele_import' campaign.pk %}" enctype="multipart/form-data" class="form-row" style="padding:10px 12px;border-top:1px solid var(--border)">{% csrf_token %}
 <label class="field grow"><span class="field-label">Importer une liste de tâches (fichier CSV)</span><input type="file" name="fichier" accept=".csv,text/csv" required></label>
 <button type="submit" class="btn btn-primary btn-sm" data-confirm-click="Remplacer la liste des tâches de la campagne par ce fichier ?">Importer la liste</button></form>
 <p class="small muted" style="padding:0 12px 10px">Une ligne par tâche : <strong>Tâche ; Jour ; Lieu</strong>. Exportez la liste,
 modifiez-la dans un tableur (ajoutez ou retirez une ligne, changez un jour ou un lieu), puis importez-la : le fichier
-remplace la liste des tâches. Si une ligne est invalide, rien n'est importé. L'import ne touche pas aux attributions
-(qui fait quoi, quel jour) : une tâche déjà attribuée n'est pas retirée.</p></div></div>
-<div class="card"><div class="card-head"><h3>Tâches attribuées</h3></div>
+remplace la liste des tâches. Si une ligne est invalide, rien n'est importé. L'import ne touche ni aux attributions
+(qui fait quoi, quel jour), ni aux réservations, ni au grand ménage : une tâche déjà attribuée n'est pas retirée.</p></div></div>
+{% if campaign.published and non_attribuees %}
+<div class="card"><div class="card-head"><h3>Tâches non attribuées</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Membre</th><th>Jour</th><th>Tâche</th><th>État</th><th>Fait le</th><th class="right">Réarranger</th></tr></thead>
+<thead><tr><th>Tâche</th><th class="num">Places manquantes</th><th>Motif</th></tr></thead>
+<tbody>{% for row in non_attribuees %}<tr><td>{{ row.tache.label }}</td><td class="num">{{ row.manque }}</td><td class="small">{{ row.raison }}</td></tr>{% endfor %}</tbody>
+</table></div><p class="small muted" style="padding:8px 12px">Une tâche dont personne ne peut s'occuper n'est jamais attribuée au hasard : ajoutez des membres, élargissez les disponibilités ou réarrangez à la main.</p></div></div>
+{% endif %}
+<div class="card"><div class="card-head"><h3>Tâches attribuées</h3></div><div class="card-body tight"><div class="table-wrap"><table class="data">
+<thead><tr><th>Membre</th><th>Quand</th><th>Tâche</th><th>État</th><th>Fait le</th><th class="right">Réarranger</th></tr></thead>
 <tbody>{% for item in assignments %}<tr><td>{{ item.member.get_full_name }}</td>
-<td>{{ item.get_weekday_display|capfirst }}</td><td>{{ item.task }}</td>
-<td>{% if item.status == 'validated' %}{% status_badge "success" "validé" %}{% elif item.status == 'done' %}{% status_badge "active" "à valider" %}{% elif item.status == 'redo' %}{% status_badge "closed" "à refaire" %}{% else %}{% status_badge "pending" "à faire" %}{% endif %}</td>
+<td>{{ item.periode_label|capfirst }}</td><td>{{ item.task }}</td>
+<td>{% if item.status == 'validated' %}{% status_badge "validated" "validé" %}{% elif item.status == 'done' %}{% status_badge "done" "à valider" %}{% elif item.status == 'redo' %}{% status_badge "redo" "à refaire" %}{% else %}{% status_badge "pending" "à faire" %}{% endif %}</td>
 <td class="nowrap">{{ item.done_at|date_fr|default:"—" }}</td>
 <td class="right nowrap"><form method="post" action="{% url 'chores:reassign' item.pk %}" class="form-row">{% csrf_token %}
 <select name="member">{% for m in members %}<option value="{{ m.pk }}" {% if m.pk == item.member_id %}selected{% endif %}>{{ m.last_name }} {{ m.first_name }}</option>{% endfor %}</select>
 <select name="weekday">{% for code, nom in days %}<option value="{{ code }}" {% if code == item.weekday %}selected{% endif %}>{{ nom }}</option>{% endfor %}</select>
 <button class="btn btn-ghost btn-sm" title="Réattribuer cette tâche">Appliquer</button></form></td></tr>
-{% empty %}<tr><td colspan="6">{% include "partials/_empty.html" with text="Aucune tâche : publiez la campagne pour les attribuer." %}</td></tr>{% endfor %}</tbody></table></div></div></div>
-<div class="card"><div class="card-head"><h3>Préférences des membres</h3></div>
+{% empty %}<tr><td colspan="6">{% include "partials/_empty.html" with text="Aucune tâche attribuée : publiez la campagne, puis cliquez sur « Attribuer les tâches »." %}</td></tr>{% endfor %}</tbody></table></div></div></div>
+<div class="card"><div class="card-head"><h3>Membres : réponses, disponibilités et refus</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Membre</th><th>Jours disponibles</th><th>Tâches refusées</th></tr></thead>
-<tbody>{% for pref in prefs %}<tr><td>{{ pref.member.get_full_name }}</td>
-<td>{% if pref.days_list %}{% for code, nom in days %}{% if code in pref.days_list %}{{ nom }} {% endif %}{% endfor %}{% else %}tous{% endif %}</td>
-<td class="small">{% if pref.refused_labels %}{{ pref.refused_labels|join:", " }}{% else %}aucune{% endif %}</td></tr>
-{% empty %}<tr><td colspan="3">{% include "partials/_empty.html" with text="Aucune préférence déclarée pour l'instant." %}</td></tr>{% endfor %}</tbody></table></div></div></div>
+<thead><tr><th>Membre</th><th>Réponse</th><th>Jours disponibles</th><th>Grand ménage</th><th>Tâches refusées</th><th class="num">Tâches attribuées</th></tr></thead>
+<tbody>{% for ligne in lignes %}<tr><td>{{ ligne.membre.get_full_name }}</td>
+<td>{% if ligne.reponse %}{% if ligne.reponse.choice == 'accept' %}{% status_badge "active" "accepte" %}{% else %}{% status_badge "closed" "décline" %}{% endif %}{% if ligne.reponse.note %}<div class="small muted">{{ ligne.reponse.note }}</div>{% endif %}{% else %}<span class="small muted">pas de réponse</span>{% endif %}</td>
+<td class="small">{% if ligne.jours_labels %}{{ ligne.jours_labels|join:", " }}{% else %}<span class="muted">aucun</span>{% endif %}</td>
+<td>{% if ligne.grand_menage is None %}<span class="small muted">non vérifié</span>{% elif ligne.grand_menage %}{% status_badge "active" "disponible" %}{% else %}{% status_badge "closed" "indisponible" %}{% endif %}</td>
+<td class="small">{% if ligne.refus %}{{ ligne.refus|join:", " }}{% else %}aucune{% endif %}</td>
+<td class="num">{{ ligne.taches }}</td></tr>
+{% empty %}<tr><td colspan="6">{% include "partials/_empty.html" with text="Aucun membre actif concerné." %}</td></tr>{% endfor %}</tbody></table></div></div></div>
 {% if campaign.published %}{% include "partials/_pending_card.html" with pending=progress.missing_members titre="Qui n'a pas répondu ?" %}{% endif %}
-<div class="card"><div class="card-head"><h3>Réponses des membres</h3></div>
-<div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Membre</th><th>Réponse</th><th>Note</th><th>Date</th></tr></thead>
-<tbody>{% for item in responses %}<tr><td>{{ item.member.get_full_name }}</td>
-<td>{% if item.choice == 'accept' %}{% status_badge "success" "accepte" %}{% else %}{% status_badge "closed" "décline" %}{% endif %}</td>
-<td class="small">{{ item.note|default:"—" }}</td><td class="nowrap">{{ item.created_at|date_fr }}</td></tr>
-{% empty %}<tr><td colspan="4">{% include "partials/_empty.html" with text="Aucune réponse pour l'instant." %}</td></tr>{% endfor %}</tbody></table></div></div></div>
 {% endblock %}

@@ -345,10 +345,27 @@ de clôture est dépassée sont fermées automatiquement par le traitement horai
 Pour corriger un créneau déjà publié, l'administrateur ajoute un créneau ou modifie la
 capacité, puis régénère le PDF : la grille imprimée reflète toujours l'état courant.
 """),
-    ("21", "Préparer le ménage : rôles, tâches, refus, jours et réarrangement", """
+    ("21", "Préparer le ménage : rôles, tâches, réservations, grand ménage et attribution", """
 **Créer la campagne** : Planning de ménage → **Campagnes** → « Nouvelle campagne » (semaine type,
 dates, date limite, rôles concernés). Les cinq tâches types sont pré-créées ; sur la page de la
-campagne, ajoutez vos propres tâches (libellé, jour, lieu) ou retirez-en avant publication.
+campagne, ajoutez vos propres tâches (« Nouvelle tâche ») ou retirez-en avant publication.
+
+**Régler chaque tâche** (bouton « Modifier » de la carte « Tâches de la campagne ») : libellé,
+jour, lieu, **nombre de personnes au maximum** (1 = une seule ; une tâche peut être confiée à
+plusieurs membres), **réservée à certaines personnes** — individuellement, pas par rôle ; ne
+cochez personne pour la laisser ouverte à tous les membres concernés — et **grand ménage**.
+
+**Le grand ménage** se règle dans la carte « Grand ménage et disponibilités » de la fiche de
+campagne : jour, heure de début, heure de fin, et planning de la salle de référence (par défaut
+le plus récent publié de l'année). Une tâche marquée « grand ménage » n'est confiée qu'aux
+membres disponibles sur cette plage.
+
+**Les disponibilités** viennent du **planning de la salle** : un membre est disponible un jour
+s'il y a coché au moins un créneau ce jour-là, et disponible au grand ménage s'il a coché un
+créneau qui chevauche la plage du grand ménage. Un membre qui n'a pas rempli le planning de la
+salle n'est pas considéré comme disponible. Sans planning de la salle publié pour l'année, les
+jours déclarés dans la campagne font foi et le grand ménage n'est pas filtré : un avertissement
+le rappelle sur la fiche de campagne.
 
 **Choisir les rôles concernés** : à la création, ou plus tard dans la carte « Rôles concernés » de
 la fiche de campagne, cochez les rôles qui doivent participer. Sans aucun rôle coché, la campagne
@@ -358,14 +375,30 @@ préférences, et ne reçoit aucune tâche. La liste « Qui n'a pas répondu ? �
 rappels ne visent que les membres concernés. Changer les rôles après publication ne modifie pas
 les tâches déjà attribuées.
 
-**Les membres** répondent à la campagne (J'accepte / Je ne peux pas) puis déclarent, carte
-« Mes préférences », leurs **jours de présence** et les **tâches qu'ils ne peuvent pas faire ».
-« Publier et attribuer » confie chaque tâche au membre le moins chargé : une tâche refusée n'est
-jamais donnée à qui l'a refusée (s'il reste des volontaires) et les jours déclarés sont privilégiés.
+**Les membres** répondent à la campagne : J'accepte / Je ne peux pas, une note, et **les trois
+tâches qu'ils ne veulent absolument pas faire** (au plus trois). Une tâche refusée n'est jamais
+attribuée à celui qui la refuse. Ne pas répondre n'exclut pas : seule la réponse « Je ne peux
+pas » écarte un membre.
+
+**Publier, puis attribuer** : « Publier (ouvrir aux réponses) » invite les membres concernés à
+répondre. Quand les réponses sont closes, « Attribuer les tâches » répartit les tâches encore
+libres et prévient les membres qui en reçoivent ; « Réattribuer » recalcule tout (les tâches ni
+faites ni validées sont alors réattribuées). Une attribution ne modifie jamais les tâches déjà
+attribuées.
+
+**Équité** : chaque place va au membre le moins chargé de la campagne, puis à celui qui a le
+moins de tâches ce jour-là, puis au moins chargé sur l'année scolaire ; les tâches les plus
+contraintes (peu de candidats par place) sont servies en premier.
+
+**Tâches non attribuées** : une tâche dont personne ne peut s'occuper — aucun membre disponible,
+tous l'ont refusée, ou elle est réservée à quelqu'un qui ne participe pas — n'est jamais attribuée
+au hasard. Elle est listée avec son motif dans la carte « Tâches non attribuées » de la fiche de
+campagne, et un message le signale après chaque attribution.
 
 **Réarranger** : sur la page de la campagne, chaque tâche attribuée propose un sélecteur de membre
-et de jour — « Appliquer » change le titulaire sans toucher au reste. Chacun déclare sa tâche
-faite avec une photo ; la validation supprime immédiatement la photo.
+et de jour — « Appliquer » change le titulaire sans toucher au reste ; un avertissement s'affiche
+si le membre choisi n'est pas disponible ou a refusé la tâche. Chacun déclare sa tâche faite avec
+une photo ; la validation supprime immédiatement la photo.
 
 **Décaler la date butoir** : la carte « Date butoir » de la fiche de campagne fixe une nouvelle
 date limite de réponse (boutons « + 1 jour », « + 3 jours », « + 7 jours »), prévient les membres
@@ -386,9 +419,9 @@ lui, limité à l'application et ne part qu'une fois par jour.
 contient une ligne par tâche (`Tâche ; Jour ; Lieu`) : modifiez-le dans un tableur (ajoutez ou
 retirez une ligne, changez un jour ou un lieu) puis importez-le. Le fichier remplace la liste
 des tâches de la campagne ; si une ligne est invalide, rien n'est importé et les erreurs sont
-affichées. L'import ne touche pas aux attributions (qui fait quoi, quel jour) : elles se gèrent
-avec « Publier et attribuer » et « Réarranger » ; une tâche déjà attribuée n'est donc pas
-retirée, elle est conservée et signalée.
+affichées. L'import ne touche ni aux attributions (qui fait quoi, quel jour), ni aux
+réservations, ni au grand ménage : une tâche déjà attribuée n'est donc pas retirée, elle est
+conservée et signalée.
 """),
     ("22", "Envoyer un message et relire les accusés", """
 Messages → **Nouvelle diffusion** : objet, corps (gras, italique, listes, titres, liens),

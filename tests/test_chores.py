@@ -12,10 +12,12 @@ class TestAttribution:
         assert services.generate_assignments(chore_campaign, admin) == 5
         assert Assignment.objects.filter(campaign=chore_campaign).count() == 5
 
-    def test_les_volontaires_sont_privilegies(self, chore_campaign, member, admin):
+    def test_les_membres_qui_n_ont_pas_decline_participent(self, chore_campaign, member, admin):
+        """Répondre « J'accepte » ne réserve pas les tâches : ceux qui n'ont pas décliné participate."""
         Response.objects.create(campaign=chore_campaign, member=member, choice="accept")
         services.generate_assignments(chore_campaign, admin)
-        assert Assignment.objects.filter(campaign=chore_campaign, member=member).count() == 5
+        assert 0 < Assignment.objects.filter(campaign=chore_campaign, member=member).count() < 5
+        assert Assignment.objects.filter(campaign=chore_campaign, member=admin).exists()
 
     def test_un_membre_qui_decline_nest_pas_attribue(self, chore_campaign, member, admin):
         from tests.factories import make_user
@@ -27,12 +29,24 @@ class TestAttribution:
         services.generate_assignments(chore_campaign, admin)
         assert Assignment.objects.filter(campaign=chore_campaign, member=autre).count() == 0
 
-    def test_publication_attribue_et_notifie(self, chore_campaign, member, admin):
+    def test_publication_ouvre_les_reponses(self, chore_campaign, member, admin):
+        from notifications.models import Notification
+
+        assert services.publish(chore_campaign, admin) == 2  # les deux membres concernés
+        assert chore_campaign.published is True
+        assert Assignment.objects.count() == 0  # l'attribution vient après les réponses
+        invitation = Notification.objects.get(user=member, kind="campaign_open")
+        assert "répondez" in invitation.title.lower()
+
+    def test_attribution_notifie_les_membres(self, chore_campaign, member, admin):
         from notifications.models import Notification
 
         services.publish(chore_campaign, admin)
-        assert chore_campaign.published is True
-        assert Notification.objects.filter(user=member, kind="menage_assigned").exists()
+        rapport = services.attribuer(chore_campaign, admin)
+        services.notifier_attribution(chore_campaign, rapport)
+        assert rapport["creees"] == 5
+        notification = Notification.objects.get(user=member, kind="menage_assigned")
+        assert "Ménage" in notification.title and "photo" in notification.body
 
 
 class TestSuivi:
@@ -237,16 +251,21 @@ class TestPreferencesEtChoixDesTaches:
         tache.refresh_from_db()
         assert reponse.status_code == 302 and tache.member == autre and tache.weekday == 6
 
-    def test_preferences_enregistrees_par_le_membre(self, member_client, member, chore_campaign):
+    def test_reponse_et_preferences_enregistrees_par_le_membre(self, member_client, member, chore_campaign):
         from chores.models import ChorePreference
 
         tasks = services.ensure_tasks(chore_campaign)
-        assert member_client.get("/menage/").status_code == 200  # carte « Mes préférences »
-        reponse = member_client.post("/menage/preferences/",
-                                     {"campaign": chore_campaign.pk, "days": ["1", "3"],
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
+        page = member_client.get("/menage/").content.decode()  # carte « ma réponse »
+        assert 'name="refused"' in page and "trois tâches" in page
+        reponse = member_client.post("/menage/repondre/",
+                                     {"campaign": chore_campaign.pk, "choice": "accept", "avec_refus": "1",
+                                      "avec_jours": "1", "days": ["1", "3"],
                                       "refused": [str(tasks[0].pk)]})
         pref = ChorePreference.objects.get(campaign=chore_campaign, member=member)
         assert reponse.status_code == 302 and pref.days_list == [1, 3] and pref.refused_ids == [tasks[0].pk]
+        assert Response.objects.get(campaign=chore_campaign, member=member).choice == "accept"
 
 
 class TestDroitsConsulter:
@@ -273,7 +292,10 @@ class TestDroitsConsulter:
     def test_consulter_peut_declarer_ses_preferences(self, viewer_client, chore_campaign):
         from chores.models import ChorePreference
 
-        reponse = viewer_client.post("/menage/preferences/", {"campaign": chore_campaign.pk, "days": ["1"]})
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
+        reponse = viewer_client.post("/menage/repondre/", {"campaign": chore_campaign.pk, "choice": "accept",
+                                                           "avec_jours": "1", "days": ["1"]})
 
         assert reponse.status_code == 302
         assert ChorePreference.objects.get(campaign=chore_campaign).days_list == [1]
@@ -443,9 +465,12 @@ class TestRolesConcernes:
 
         internes, interne, externes, externe = deux_roles
         chore_campaign.roles.add(internes)
+        chore_campaign.published = True
+        chore_campaign.save(update_fields=["published"])
         client.force_login(externe)
 
-        response = client.post("/menage/preferences/", {"campaign": chore_campaign.pk, "days": ["1"]})
+        response = client.post("/menage/repondre/", {"campaign": chore_campaign.pk, "choice": "accept",
+                                                     "avec_refus": "1", "refused": ["1"]})
 
         assert response.status_code == 302
         assert ChorePreference.objects.count() == 0

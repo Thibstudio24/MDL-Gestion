@@ -50,7 +50,7 @@ class TestExport:
 
     def test_aucune_colonne_de_membre(self, chore_campaign, member, admin):
         """Le modèle ne contient que la liste des tâches : pas de membre, pas d'attribution."""
-        services.publish(chore_campaign, admin)
+        services.attribuer(chore_campaign, admin)
 
         contenu = modele.export_csv(chore_campaign)
 
@@ -185,7 +185,7 @@ class TestImport:
 
     def test_les_attributions_ne_sont_jamais_touchees(self, chore_campaign, member, admin):
         """Le fichier ne gère que la liste : qui fait quoi, quel jour, ne change pas."""
-        services.publish(chore_campaign, admin)
+        services.attribuer(chore_campaign, admin)
         avant = set(Assignment.objects.values_list("pk", "member_id", "weekday", "zone", "task", "status"))
         tache = Task.objects.filter(campaign=chore_campaign).first()
         export = modele.export_csv(chore_campaign).replace(
@@ -198,7 +198,7 @@ class TestImport:
         assert Assignment.objects.get(task_def=tache).weekday != 0  # l'attribution garde son jour
 
     def test_une_tache_attribuee_n_est_pas_retiree(self, chore_campaign, member, admin):
-        services.publish(chore_campaign, admin)
+        services.attribuer(chore_campaign, admin)
         attribuee = Task.objects.filter(campaign=chore_campaign, assignments__isnull=False).first()
         assignment = Assignment.objects.get(task_def=attribuee)
 
@@ -211,7 +211,7 @@ class TestImport:
         assert Assignment.objects.get(pk=assignment.pk).task_def_id == attribuee.pk
 
     def test_une_tache_sans_attribution_est_retiree(self, chore_campaign, member, admin):
-        services.publish(chore_campaign, admin)
+        services.attribuer(chore_campaign, admin)
         libre = tache(chore_campaign, "Réserve", 6, "Réserve")
 
         rapport = modele.import_planning(chore_campaign, modele.read_rows(io.StringIO(lignes(
@@ -259,7 +259,7 @@ class TestVueImport:
         assert Task.objects.filter(campaign=chore_campaign).count() == 5
 
     def test_tache_attribuee_signalee(self, admin_client, chore_campaign, member, admin):
-        services.publish(chore_campaign, admin)
+        services.attribuer(chore_campaign, admin)
         response = admin_client.post(reverse("chores:modele_import", args=[chore_campaign.pk]), {
             "fichier": fichier(lignes("Cuisine;lundi"))}, follow=True)
 
