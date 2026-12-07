@@ -1,78 +1,10 @@
 # Journal des versions
 
-## 1.0.0
+## 1.0.1
 
-Première version livrée d'un bloc.
-
-### Socle
-* `settings.py` multi-bases (SQLite / PostgreSQL / MariaDB) lit `config/instance.json`, les
-  variables `MDL_*` étant prioritaires.
-* Middlewares : mur de connexion strict, en-têtes de sécurité (CSP, HSTS, Permissions-Policy),
-  mode maintenance, contexte d'audit.
-* Thème généré dynamiquement par `/theme.css` : 6 palettes × clair/sombre/auto + palette dérivée
-  « couleurs du lycée », densité confort/compacte, feuille d'impression dédiée.
-* Marque de l'association : nom, sigle, lycée, ville, contact, couleur, et logo téléversé
-  depuis l'ordinateur ou le téléphone (1 Mo, rangé dans `media/branding/`).
-* PWA : `manifest.webmanifest` dynamique, service worker (coquille + repli hors ligne),
-  page `/hors-ligne/`, icônes générées sans Pillow.
-* Icônes SVG inline (aucune police d'icônes) : chaque libellé a maintenant son dessin —
-  « Mes réglages » (engrenage), « Mes disponibilités » (calendrier coché), « Réduire la
-  sidebar » (panneau replié), « Catégories » (dossier hiérarchique), « Relancer »
-  (mégaphone), « Garder hors ligne » (nuage fléché), « File SMTP » (pile), « Trésorerie »
-  (portefeuille), « Sauvegarde » (boîte d'archives) ; le balai du ménage a ses traits de
-  paille. Les anciennes icônes restent définies (un rôle peut encore les référencer).
-
-### Interface mobile
-* Sous 900 px la barre latérale devient un tiroir : voile cliquable, défilement de la page
-  bloqué, arrière-plan rendu inerte, focus placé dans le tiroir puis restitué au bouton
-  d'ouverture, fermeture par le bouton « Fermer la navigation », par le voile, par la touche
-  Échap, par un lien du menu ou en repassant au-dessus de 900 px. Le tiroir affiche toujours
-  les libellés, même si la sidebar a été réduite sur ordinateur, et ne dépasse jamais 88 % de
-  la largeur de l'écran (hauteur en `dvh`). Tant qu'il est fermé, ses liens ne sont plus
-  atteignables au clavier ni lus par un lecteur d'écran.
-* Confort tactile dès 900 px et sur tout appareil dont le pointeur principal est grossier
-  (tablette, téléphone en paysage) : boutons, onglets, puces et champs d'au moins 40 px, cases
-  à cocher de 20 px, champs de saisie à 16 px (plus de zoom automatique d'iOS à la mise au
-  point), suppression du délai de double toucher.
-* Sur téléphone (640 px et moins) : recherche de la barre du haut repliée derrière une loupe,
-  filtres et formulaires empilés en pleine largeur, boutons d'action en pleine largeur, onglets
-  sur une seule ligne défilante, indicateurs de trésorerie sur deux colonnes, bandeau
-  d'installation et notifications adaptés à la largeur (les notifications se placent au-dessus
-  du bandeau d'installation et du bandeau hors ligne au lieu de les recouvrir), sommaire du
-  mode d'emploi replié en accordéon.
-* Tableaux : la première colonne reste fixe pendant le défilement horizontal, une indication
-  « Glissez pour voir plus de colonnes » apparaît quand le tableau dépasse l'écran, et un
-  tableau de cinq colonnes ou plus reçoit une largeur minimale au lieu d'être tassé.
-* Grille de disponibilités : toute la semaine tient dans l'écran (jours sur trois lettres,
-  horaire sur deux lignes) avec des cases à cocher de 24 px.
-* Corrections associées : les cases à cocher des filtres prenaient la largeur minimale des
-  champs (texte détaché de la case) ; les grilles `minmax()` pouvaient déborder sous 320 px ;
-  un graphique non initialisé pouvait élargir la page ; le sommaire du mode d'emploi affichait
-  une double numérotation.
-
-### Comptes, droits, sécurité
-* E-mail comme identifiant, invitation à usage unique (lien + code court 6 caractères),
-  verrouillage 5 tentatives / 15 minutes, sessions 14 jours révocables, ré-authentification.
-* A2F TOTP (RFC 6238) avec QR SVG inline et 10 codes de récupération hachés. Un rôle peut
-  l'imposer (`force_2fa`) : l'inscription est alors demandée dès la première connexion,
-  reportable jusqu'au délai fixé, obligatoire ensuite.
-* Droits par module × niveau + 10 droits fins, cache 300 s invalidé à chaque changement de rôle.
-  Le rôle Administrateur ne peut être attribué (invitation ou changement de rôle) que par un
-  administrateur ; les autres rôles ne voient même pas l'option.
-* Plannings de la salle et de ménage : le niveau **Consulter** permet de **répondre** (grille
-  de disponibilités, réponse et préférences de ménage) mais pas de **créer une campagne** ni
-  d'**exporter** le planning (CSV / PDF) — ces actions restent au niveau **Modifier**, refusées
-  côté serveur (403) et masquées dans l'interface.
-* RGPD : anonymisation, export JSON des données d'un compte, textes légaux versionnés, et
-  suppression définitive d'un compte sans laisser de traces (admin, confirmation tapée).
-* Cloche de notifications : widget déroulant des non-lues (un clic = marqué lu + ouverture de
-  la page concernée, « Tout marquer lu »), compteur propre aux notifications ; le chiffre à
-  côté de « Messages » compte les courriels non lus (la source était inversée auparavant).
-  Le panneau a désormais un fond opaque (`--surface`) et des couleurs de survol et de date
-  issues du thème : il était transparent et son texte se confondait avec la page, en clair
-  comme en sombre.
-* Réglages → Sauvegarde : « Zone dangereuse » — réinitialisation complète du site à l'état
-  neuf (admin ré-authentifié, confirmation tapée), retour à l'assistant d'installation.
+Numéro de version de l'application porté de 1.0.0 à 1.0.1 : pied de page, page de connexion,
+service worker, sauvegardes et vérification des mises à jour. Cette version contient les
+ajouts suivants.
 
 ### Suivi des réponses et charte obligatoire
 * **Qui n'a pas rempli le planning de la salle ?** `campaign_stats` renvoie désormais la liste
@@ -148,6 +80,80 @@ Première version livrée d'un bloc.
   était clôturée, de la rouvrir. Pour le ménage, la date limite est enregistrée sur la campagne et
   une date butoir décalée au-delà de la semaine laisse la campagne ouverte jusqu'à elle. Journalisé
   (`planning.deadline_postponed`, `chores.deadline_postponed`).
+
+## 1.0.0
+
+Première version livrée d'un bloc.
+
+### Socle
+* `settings.py` multi-bases (SQLite / PostgreSQL / MariaDB) lit `config/instance.json`, les
+  variables `MDL_*` étant prioritaires.
+* Middlewares : mur de connexion strict, en-têtes de sécurité (CSP, HSTS, Permissions-Policy),
+  mode maintenance, contexte d'audit.
+* Thème généré dynamiquement par `/theme.css` : 6 palettes × clair/sombre/auto + palette dérivée
+  « couleurs du lycée », densité confort/compacte, feuille d'impression dédiée.
+* Marque de l'association : nom, sigle, lycée, ville, contact, couleur, et logo téléversé
+  depuis l'ordinateur ou le téléphone (1 Mo, rangé dans `media/branding/`).
+* PWA : `manifest.webmanifest` dynamique, service worker (coquille + repli hors ligne),
+  page `/hors-ligne/`, icônes générées sans Pillow.
+* Icônes SVG inline (aucune police d'icônes) : chaque libellé a maintenant son dessin —
+  « Mes réglages » (engrenage), « Mes disponibilités » (calendrier coché), « Réduire la
+  sidebar » (panneau replié), « Catégories » (dossier hiérarchique), « Relancer »
+  (mégaphone), « Garder hors ligne » (nuage fléché), « File SMTP » (pile), « Trésorerie »
+  (portefeuille), « Sauvegarde » (boîte d'archives) ; le balai du ménage a ses traits de
+  paille. Les anciennes icônes restent définies (un rôle peut encore les référencer).
+
+### Interface mobile
+* Sous 900 px la barre latérale devient un tiroir : voile cliquable, défilement de la page
+  bloqué, arrière-plan rendu inerte, focus placé dans le tiroir puis restitué au bouton
+  d'ouverture, fermeture par le bouton « Fermer la navigation », par le voile, par la touche
+  Échap, par un lien du menu ou en repassant au-dessus de 900 px. Le tiroir affiche toujours
+  les libellés, même si la sidebar a été réduite sur ordinateur, et ne dépasse jamais 88 % de
+  la largeur de l'écran (hauteur en `dvh`). Tant qu'il est fermé, ses liens ne sont plus
+  atteignables au clavier ni lus par un lecteur d'écran.
+* Confort tactile dès 900 px et sur tout appareil dont le pointeur principal est grossier
+  (tablette, téléphone en paysage) : boutons, onglets, puces et champs d'au moins 40 px, cases
+  à cocher de 20 px, champs de saisie à 16 px (plus de zoom automatique d'iOS à la mise au
+  point), suppression du délai de double toucher.
+* Sur téléphone (640 px et moins) : recherche de la barre du haut repliée derrière une loupe,
+  filtres et formulaires empilés en pleine largeur, boutons d'action en pleine largeur, onglets
+  sur une seule ligne défilante, indicateurs de trésorerie sur deux colonnes, bandeau
+  d'installation et notifications adaptés à la largeur (les notifications se placent au-dessus
+  du bandeau d'installation et du bandeau hors ligne au lieu de les recouvrir), sommaire du
+  mode d'emploi replié en accordéon.
+* Tableaux : la première colonne reste fixe pendant le défilement horizontal, une indication
+  « Glissez pour voir plus de colonnes » apparaît quand le tableau dépasse l'écran, et un
+  tableau de cinq colonnes ou plus reçoit une largeur minimale au lieu d'être tassé.
+* Grille de disponibilités : toute la semaine tient dans l'écran (jours sur trois lettres,
+  horaire sur deux lignes) avec des cases à cocher de 24 px.
+* Corrections associées : les cases à cocher des filtres prenaient la largeur minimale des
+  champs (texte détaché de la case) ; les grilles `minmax()` pouvaient déborder sous 320 px ;
+  un graphique non initialisé pouvait élargir la page ; le sommaire du mode d'emploi affichait
+  une double numérotation.
+
+### Comptes, droits, sécurité
+* E-mail comme identifiant, invitation à usage unique (lien + code court 6 caractères),
+  verrouillage 5 tentatives / 15 minutes, sessions 14 jours révocables, ré-authentification.
+* A2F TOTP (RFC 6238) avec QR SVG inline et 10 codes de récupération hachés. Un rôle peut
+  l'imposer (`force_2fa`) : l'inscription est alors demandée dès la première connexion,
+  reportable jusqu'au délai fixé, obligatoire ensuite.
+* Droits par module × niveau + 10 droits fins, cache 300 s invalidé à chaque changement de rôle.
+  Le rôle Administrateur ne peut être attribué (invitation ou changement de rôle) que par un
+  administrateur ; les autres rôles ne voient même pas l'option.
+* Plannings de la salle et de ménage : le niveau **Consulter** permet de **répondre** (grille
+  de disponibilités, réponse et préférences de ménage) mais pas de **créer une campagne** ni
+  d'**exporter** le planning (CSV / PDF) — ces actions restent au niveau **Modifier**, refusées
+  côté serveur (403) et masquées dans l'interface.
+* RGPD : anonymisation, export JSON des données d'un compte, textes légaux versionnés, et
+  suppression définitive d'un compte sans laisser de traces (admin, confirmation tapée).
+* Cloche de notifications : widget déroulant des non-lues (un clic = marqué lu + ouverture de
+  la page concernée, « Tout marquer lu »), compteur propre aux notifications ; le chiffre à
+  côté de « Messages » compte les courriels non lus (la source était inversée auparavant).
+  Le panneau a désormais un fond opaque (`--surface`) et des couleurs de survol et de date
+  issues du thème : il était transparent et son texte se confondait avec la page, en clair
+  comme en sombre.
+* Réglages → Sauvegarde : « Zone dangereuse » — réinitialisation complète du site à l'état
+  neuf (admin ré-authentifié, confirmation tapée), retour à l'assistant d'installation.
 
 ### Modules métier
 * Documents : catégories, dossiers (2 niveaux), versions (3 conservées), corbeille 30 jours,
