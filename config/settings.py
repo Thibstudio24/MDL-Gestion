@@ -354,6 +354,9 @@ HUB_URL = cfg("hub", "url", "https://mdl-centrale.alwaysdata.net", "MDL_HUB_URL"
 HUB_INSTALL_ID = cfg("hub", "install_id", "", "MDL_HUB_INSTALL_ID")
 HUB_INSTALL_SECRET = cfg("hub", "install_secret", "", "MDL_HUB_INSTALL_SECRET")
 HUB_TELEMETRY = cfg("hub", "telemetry", False, "MDL_HUB_TELEMETRY")
+# Pompe de fond : garde le contact avec la centrale sans dépendre du cron (au plus un ping par heure).
+HUB_PUMP = cfg("hub", "pump", True, "MDL_HUB_PUMP")
+HUB_PUMP_SECONDS = int(cfg("hub", "pump_seconds", 600, "MDL_HUB_PUMP_SECONDS"))
 GITHUB_REPO = cfg("hub", "github_repo", "Thibstudio24/MDL-Gestion", "MDL_GITHUB_REPO")
 GITHUB_TOKEN = cfg("hub", "github_token", "", "MDL_GITHUB_TOKEN")
 

@@ -245,14 +245,14 @@ dont la tâche n'est pas encore faite — notification dans l'application, push 
 rappelant la ou les tâches qui lui restent. Le rappel automatique du traitement horaire reste,
 lui, limité à l'application et ne part qu'une fois par jour.
 
-**Modèle CSV du planning** : la carte « Modèle CSV du planning » de la fiche de campagne exporte
-un fichier d'une ligne par tâche (`Tâche ; Jour ; Lieu ; Membre ; E-mail`) que vous modifiez
-dans un tableur puis réimportez. Le fichier fait foi : une ligne ajoutée crée une tâche, une
-ligne retirée la supprime, un membre, un jour ou un lieu modifié change l'attribution. C'est
-l'e-mail qui identifie le membre, à défaut son nom s'il n'y a pas d'homonyme. Si une ligne est
-invalide, rien n'est importé et les erreurs sont affichées. Les tâches déjà faites ou validées
-ne sont jamais modifiées. Sur une campagne publiée, une tâche laissée sans membre est attribuée
-automatiquement et les membres dont la tâche change sont prévenus (case à cocher).
+**Liste des tâches en CSV** : la carte « Tâches de la campagne » de la fiche de campagne propose
+« Exporter la liste (CSV) » et un formulaire « Importer une liste de tâches ». Le fichier
+contient une ligne par tâche (`Tâche ; Jour ; Lieu`) : modifiez-le dans un tableur (ajoutez ou
+retirez une ligne, changez un jour ou un lieu) puis importez-le. Le fichier remplace la liste
+des tâches de la campagne ; si une ligne est invalide, rien n'est importé et les erreurs sont
+affichées. L'import ne touche pas aux attributions (qui fait quoi, quel jour) : elles se gèrent
+avec « Publier et attribuer » et « Réarranger » ; une tâche déjà attribuée n'est donc pas
+retirée, elle est conservée et signalée.
 
 ## 22. Envoyer un message et relire les accusés
 
@@ -334,8 +334,16 @@ voir la page Glossaire
 Votre site est une **instance** MDL Gestion reliée à la **centrale MDL** tenue par l'équipe
 informatique (informatique.mdl33@gmail.com). La connexion est **automatique dès
 l'installation** : l'instance s'enrôle auprès de la centrale au premier contact, puis lui
-envoie un heartbeat signé toutes les heures (cron `mdl_cron`) avec sa version et ses
-compteurs — jamais de données personnelles.
+envoie un heartbeat signé au moins une fois par heure — par le cron `mdl_cron` et par une
+pompe de fond, sans dépendre du cron — avec sa version et ses compteurs, jamais de données
+personnelles.
+
+**Vérifier le contact.** Réglages → **Journal & télémétrie** affiche l'adresse de la centrale
+contactée, la date du dernier contact et la dernière erreur ; le bouton « Tester le contact »
+le déclenche immédiatement. L'adresse se règle à cet endroit (ou par `MDL_HUB_URL`, ou
+`hub.url` dans `config/instance.json`) ; la vider désactive la liaison. Si la centrale répond
+qu'elle ne connaît pas l'instance, transmettez l'identifiant et le secret affichés par
+`manage.py mdl_hub_infos` au responsable de la centrale.
 
 Cette liaison permet à l'équipe informatique de vous assister à distance (réinitialisation
 d'un mot de passe administrateur, désactivation d'un 2FA perdu), sur décision tracée.

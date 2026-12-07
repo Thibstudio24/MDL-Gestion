@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.conf import settings
 from django.utils import timezone
 
 from core import crypto
@@ -36,7 +35,10 @@ def verifier_jeton(token: str, install_id: str) -> dict:
 
 
 def hub_configure() -> bool:
-    return bool(getattr(settings, "HUB_URL", ""))
+    """Une centrale est configurée dès qu'une adresse est connue (réglage de l'écran ou configuration)."""
+    from core.services import hub_url_effectif
+
+    return bool(hub_url_effectif())
 
 
 def etat_verrou(install) -> tuple[bool, str]:

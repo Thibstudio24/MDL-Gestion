@@ -4,17 +4,21 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import shutil
 import sys
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from core.models import Installation, Intervention, SchoolYear, Setting
+
+logger = logging.getLogger("mdl")
 
 
 # --------------------------------------------------------------------------- #
@@ -208,6 +212,24 @@ def heartbeat_payload() -> dict:
     }
 
 
+#: Intervalle minimal entre deux contacts automatiques avec la centrale.
+HUB_PING_GAP = timedelta(hours=1)
+
+
+def hub_url_effectif() -> str:
+    """Adresse de la centrale à contacter.
+
+    Le réglage de l'écran Réglages → Journal & télémétrie (``hub.hub_url``) prime quand il
+    est rempli ; sinon la configuration (``MDL_HUB_URL``, ``hub.url`` d'instance.json, puis
+    l'adresse intégrée par défaut). Une chaîne vide signifie « aucune centrale ».
+    """
+    try:
+        url = str(Setting.value("hub", "hub_url", "") or "").strip()
+    except Exception:  # noqa: BLE001 - base absente ou pas encore migrée
+        url = ""
+    return (url or str(getattr(settings, "HUB_URL", "") or "")).strip().rstrip("/")
+
+
 def hub_request(endpoint: str, payload: dict, timeout: int = 15) -> dict:
     """Appel HTTP horodaté signé (ID + secret + signature)."""
     import requests
@@ -221,32 +243,64 @@ def hub_request(endpoint: str, payload: dict, timeout: int = 15) -> dict:
         "X-Signature": signature,
         "X-Timestamp": str(int(timezone.now().timestamp())),
     }
-    url = "%s/api/%s" % (str(settings.HUB_URL).rstrip("/"), endpoint.strip("/"))
+    # Slash final : les routes de la centrale sont « api/heartbeat/ » et « api/enregistrement/ ».
+    # Sans lui, le serveur répond une redirection (APPEND_SLASH) que tous les hébergeurs ne
+    # suivent pas pour un POST : on demande donc l'adresse exacte.
+    url = "%s/api/%s/" % (hub_url_effectif(), endpoint.strip("/"))
     response = requests.post(url, data=body.encode("utf-8"), headers=headers, timeout=timeout)
     response.raise_for_status()
     return response.json() if response.content else {}
 
 
+def _message_erreur_hub(exc: Exception, url: str) -> str:
+    """Message lisible pour l'écran « Journal & télémétrie » (le détail technique reste dans ``last_error``)."""
+    import requests
+
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        code = exc.response.status_code
+        if code == 404:
+            return ("La centrale %s ne connaît pas cette instance (404) : transmettez son identifiant et son "
+                    "secret (manage.py mdl_hub_infos) au responsable de la centrale, ou mettez la centrale "
+                    "à jour pour accepter l'enrôlement automatique." % url)
+        if code == 403:
+            return ("La centrale %s a refusé la signature (403) : le secret de cette instance ne correspond "
+                    "pas à celui enregistré là-bas." % url)
+        return "La centrale %s a répondu par une erreur %s." % (url, code)
+    if isinstance(exc, requests.RequestException):
+        return "La centrale %s est injoignable : vérifiez l'adresse et la connexion du serveur." % url
+    return str(exc)[:200]
+
+
 def hub_ping() -> dict:
-    """Ping horaire : version disponible, actions en attente, compteurs.
+    """Contacte la centrale : enrôlement au premier appel, puis heartbeat signé.
 
-    Au premier contact réussi, l'instance s'enrôle automatiquement auprès de
-    la centrale (POST /api/enregistrement/) : aucun raccordement manuel.
+    L'enrôlement automatique (POST /api/enregistrement/) peut être refusé par une centrale
+    plus ancienne : le heartbeat est alors tenté quand même, et il suffit si l'instance y a
+    été enregistrée à la main. En cas d'échec, ``last_error`` garde le détail technique et
+    ``message`` explique la suite à donner.
     """
-    from core.models import Setting
-
     install = Installation.get()
     result = {"ok": False, "message": ""}
+    url = hub_url_effectif()
     try:
-        if not Setting.value("hub", "enrole", False):
-            hub_request("enregistrement/", {
-                "install_id": install.install_id,
-                "secret": install.secret,
-                "label": "%s — %s" % (Setting.value("branding", "nom", "MDL"),
-                                      Setting.value("branding", "lycee", "") or install.install_id[:8]),
-            })
-            Setting.set("hub", "enrole", True)
+        if not url:
+            raise RuntimeError("aucune adresse de centrale n'est configurée")
+        enrole = bool(Setting.value("hub", "enrole", False))
+        if not enrole:
+            try:
+                hub_request("enregistrement/", {
+                    "install_id": install.install_id,
+                    "secret": install.secret,
+                    "label": "%s — %s" % (Setting.value("branding", "nom", "MDL"),
+                                          Setting.value("branding", "lycee", "") or install.install_id[:8]),
+                })
+                Setting.set("hub", "enrole", True)
+                enrole = True
+            except Exception as exc:  # noqa: BLE001 - une centrale sans enrôlement automatique reste joignable
+                logger.warning("centrale : enrôlement automatique refusé (%s)", exc)
         data = hub_request("heartbeat/", {"heartbeat": heartbeat_payload(), "install_id": install.install_id})
+        if not enrole:
+            Setting.set("hub", "enrole", True)  # le heartbeat est passé : la centrale connaît l'instance
         install.last_ping_at = timezone.now()
         install.last_error = ""
         install.pending_update = str(data.get("latest_version", "") or "")
@@ -254,12 +308,30 @@ def hub_ping() -> dict:
         _sync_interventions(payload_actions)
         _auto_applique_centrale(payload_actions)
         install.save(update_fields=["last_ping_at", "last_error", "pending_update"])
-        result = {"ok": True, "message": "contact établi", "data": data}
+        result = {"ok": True, "message": "contact établi avec %s" % url, "data": data}
     except Exception as exc:
         install.last_error = str(exc)[:400]
         install.save(update_fields=["last_error"])
-        result = {"ok": False, "message": str(exc)[:200]}
+        result = {"ok": False, "message": _message_erreur_hub(exc, url)}
     return result
+
+
+def hub_ping_si_echu(gap: timedelta | None = None) -> dict | None:
+    """Contact automatique (pompe de fond) : au plus une fois par ``gap``, un seul processus à la fois.
+
+    Renvoie ``None`` si le contact n'était pas dû. La date de tentative est posée en base
+    avant l'appel (compare-and-set) : plusieurs processus web ne se partagent qu'un ping par
+    intervalle, et une centrale injoignable n'est pas recontactée à chaque passe.
+    """
+    if not hub_url_effectif():
+        return None
+    maintenant = timezone.now()
+    limite = maintenant - (gap or HUB_PING_GAP)
+    pris = Installation.objects.filter(
+        Q(last_attempt_at__isnull=True) | Q(last_attempt_at__lt=limite)).update(last_attempt_at=maintenant)
+    if not pris:  # pas encore installée, ou contact déjà pris par un autre processus
+        return None
+    return hub_ping()
 
 
 def _sync_interventions(actions) -> None:
@@ -464,7 +536,7 @@ def cron_run() -> dict:
     step("bilan", lambda: _auto_balance())
     step("quota", lambda: quota_alert_level())
     step("purges", lambda: _scheduled_purges())
-    if getattr(settings, "HUB_URL", ""):
+    if hub_url_effectif():
         step("hub", lambda: hub_ping())
         step("update", lambda: check_update())
     return report

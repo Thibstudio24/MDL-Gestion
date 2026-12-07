@@ -88,9 +88,10 @@ class TestVerrouillage:
 
 
 class TestLivraisonDesOrdres:
-    def test_ordres_livres_par_le_heartbeat(self, db, cle_test, monkeypatch):
+    def test_ordres_livres_par_le_heartbeat(self, db, cle_test, monkeypatch, settings):
         from core.services import hub_ping
 
+        settings.HUB_URL = "https://centrale.test"
         install = Installation.get()
         jeton = crypto.sign(cle_test, install.install_id, "block", "", "", TTL, "abus")
         ordre = {"code": "c1", "action": "block", "token": jeton, "reason": "abus"}

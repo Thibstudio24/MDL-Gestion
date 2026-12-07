@@ -256,29 +256,28 @@ def postpone(request, pk):
 
 @module_required(MODULE, edit=True)
 def modele_export(request, pk):
-    """Exporte le modèle CSV du planning : une ligne par tâche, avec son attribution."""
+    """Exporte la liste des tâches de la campagne (CSV : Tâche ; Jour ; Lieu)."""
     campaign = get_object_or_404(Campaign, pk=pk)
     contenu = modele.export_csv(campaign)
     audit.log(request.user, "chores.planning_exported", MODULE, campaign,
-              "Export du modèle CSV du planning", request=request)
+              "Export CSV de la liste des tâches (%s tâche(s))" % campaign.tasks.count(), request=request)
     response = HttpResponse(contenu, content_type="text/csv; charset=utf-8")
     nom = slugify(campaign.label)[:40] or str(campaign.pk)
-    response["Content-Disposition"] = 'attachment; filename="modele-menage-%s.csv"' % nom
+    response["Content-Disposition"] = 'attachment; filename="taches-menage-%s.csv"' % nom
     return response
 
 
 @module_required(MODULE, edit=True)
 @require_POST
 def modele_import(request, pk):
-    """Importe un modèle CSV modifié : le fichier devient le planning de la campagne."""
+    """Importe une liste de tâches modifiée : le fichier devient la liste des tâches de la campagne."""
     campaign = get_object_or_404(Campaign, pk=pk)
     fichier = request.FILES.get("fichier")
     if fichier is None:
         messages.error(request, _("Choisissez un fichier CSV à importer."))
         return redirect("chores:campaign_detail", pk=pk)
     try:
-        rapport = modele.import_planning(campaign, modele.read_rows(fichier), request.user,
-                                         notifier=request.POST.get("prevenir") == "on")
+        rapport = modele.import_planning(campaign, modele.read_rows(fichier), request.user)
     except ValueError as exc:
         problemes = exc.args[0] if exc.args and isinstance(exc.args[0], list) else [str(exc)]
         for probleme in problemes[:8]:
@@ -287,18 +286,14 @@ def modele_import(request, pk):
             messages.error(request, _("… et %(nombre)s autre(s) erreur(s).") % {"nombre": len(problemes) - 8})
         return redirect("chores:campaign_detail", pk=pk)
     messages.success(request, _(
-        "Planning importé : %(creees)s tâche(s) créée(s), %(conservees)s conservée(s), %(supprimees)s retirée(s) ; "
-        "%(attribuees)s attribution(s) créée(s) ou modifiée(s), %(retirees)s retirée(s).") % {
-            "creees": rapport["taches_creees"], "conservees": rapport["taches_conservees"],
-            "supprimees": rapport["taches_supprimees"],
-            "attribuees": rapport["attributions_creees"] + rapport["attributions_modifiees"],
-            "retirees": rapport["attributions_retirees"]})
-    if rapport["auto_attribuees"]:
-        messages.info(request, _("%(nombre)s tâche(s) laissée(s) sans membre ont été attribuée(s) "
-                                 "automatiquement.") % {"nombre": rapport["auto_attribuees"]})
-    if rapport["membres_prevenus"]:
-        messages.info(request, _("%(nombre)s membre(s) prévenu(s) dont %(emails)s par e-mail.") % {
-            "nombre": rapport["membres_prevenus"], "emails": rapport["emails"]})
+        "Liste des tâches importée : %(creees)s tâche(s) créée(s), %(modifiees)s modifiée(s), "
+        "%(conservees)s inchangée(s), %(supprimees)s retirée(s).") % {
+            "creees": rapport["taches_creees"], "modifiees": rapport["taches_modifiees"],
+            "conservees": rapport["taches_conservees"], "supprimees": rapport["taches_supprimees"]})
+    if rapport["taches_attribuees_conservees"]:
+        messages.info(request, _("%(nombre)s tâche(s) déjà attribuée(s) n'ont pas pu être retirées : "
+                                 "l'import ne modifie pas les attributions.") % {
+            "nombre": rapport["taches_attribuees_conservees"]})
     return redirect("chores:campaign_detail", pk=pk)
 
 
