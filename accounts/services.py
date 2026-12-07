@@ -1,6 +1,7 @@
 """Services des comptes : authentification verrouillable, invitations, rôles, interventions."""
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import timedelta
 
@@ -24,6 +25,8 @@ from audit.services import log
 from core import permissions
 from core.models import Setting
 from core.permissions import BOARD_TEMPLATE, DEFAULT_LEVELS
+
+logger = logging.getLogger("mdl")
 
 
 # --------------------------------------------------------------------------- #
@@ -720,8 +723,8 @@ def set_password_by_admin(user: User, actor=None) -> str:
                     text_body="Bonjour %s,\n\nVotre nouveau mot de passe provisoire : %s\n\nChangez-le dès la connexion."
                     % (user.first_name or "Bonjour", password), kind="security", urgent=True,
                     immediat=True)
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001 - le mot de passe provisoire reste valable
+        logger.exception("mot de passe provisoire : e-mail non mis en file (compte %s)", user.pk)
     revoke_all_sessions(user)
     log(actor, "auth.password_reset", "members", user, "Mot de passe réinitialisé par un administrateur",
         level="danger")

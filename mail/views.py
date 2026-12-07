@@ -13,6 +13,7 @@ from core import permissions
 from core.decorators import fine_required, module_required
 from mail import services
 from mail.models import Broadcast, Outbox, Recipient
+from notifications import services as notifications
 
 MODULE = "mail"
 
@@ -94,6 +95,7 @@ def admin_detail(request, pk):
     return render(request, "mail/broadcast_detail.html", {
         "page_title": broadcast.subject, "broadcast": broadcast, "recipients": recipients,
         "read": recipients.filter(read_at__isnull=False).count(), "total": recipients.count(),
+        "unread": recipients.filter(read_at__isnull=True).count(),
         "audience": services.audience_members(broadcast) if broadcast.is_pending else [],
     })
 
@@ -104,6 +106,22 @@ def send_now(request, pk):
     broadcast = get_object_or_404(Broadcast, pk=pk)
     count = services.send_broadcast(broadcast, request.user)
     messages.success(request, _("Diffusion envoyée à %(nombre)s membre(s).") % {"nombre": count})
+    return redirect("mail:admin_detail", pk=pk)
+
+
+@module_required(MODULE, edit=True)
+@require_POST
+def remind_unread(request, pk):
+    """Relance les destinataires qui n'ont pas encore lu le message."""
+    broadcast = get_object_or_404(Broadcast, pk=pk)
+    if broadcast.is_pending:
+        messages.error(request, _("Ce message n'a pas encore été envoyé : envoyez-le d'abord."))
+        return redirect("mail:admin_detail", pk=pk)
+    report = services.remind_unread(broadcast, request.user)
+    notifications.feedback(
+        request, report,
+        succes=_("Relance envoyée à %(nombre)s non-lecteur(s)"),
+        vide=_("Tout le monde a déjà lu ce message."))
     return redirect("mail:admin_detail", pk=pk)
 
 

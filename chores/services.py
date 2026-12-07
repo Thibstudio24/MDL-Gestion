@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import random
+from datetime import timedelta
 from typing import Any
 
 from django.utils import timezone
 
 from audit import services as audit
 from notifications import services as notifications
+
+#: Intervalle minimal entre deux rappels automatiques d'une même campagne (le cron passe toutes les heures).
+REMINDER_GAP = timedelta(hours=20)
 
 
 def concerned_members(campaign):
@@ -127,7 +131,8 @@ def publish(campaign, actor) -> int:
     count = generate_assignments(campaign, actor)
     members = list({item.member for item in Assignment.objects.filter(campaign=campaign)
                     .select_related("member")})
-    notifications.notify_many(members, "menage_assigned", "Ménage : votre tâche de la semaine",
+    notifications.notify_many(members, "menage_assigned",
+                              "Ménage « %s » : votre tâche de la semaine" % notifications.short_label(campaign.label),
                               "Consultez votre tâche pour %s et déposez une photo une fois faite." % campaign.label,
                               url="/menage/")
     audit.log(actor, "chores.campaign_published", "planning_menage", campaign,
@@ -190,24 +195,53 @@ def save_response(member, campaign, choice: str, note: str = ""):
     return item
 
 
+def _remind_pending(campaign, kind: str, title: str) -> dict[str, int]:
+    """Notifie chaque membre dont une tâche n'est pas faite, en citant ses tâches en attente."""
+    from chores.models import Assignment
+
+    pending = Assignment.objects.filter(campaign=campaign, status__in=("todo", "redo")).select_related("member")
+    par_membre: dict = {}
+    for assignment in pending:
+        par_membre.setdefault(assignment.member, []).append(assignment.task)
+    report = notifications.empty_report()
+    for member, taches in par_membre.items():
+        result = notifications.notify(
+            member, kind, title,
+            "Il reste %s à faire pour %s." % (", ".join("« %s »" % tache for tache in taches), campaign.label),
+            url="/menage/")
+        notifications.add_to_report(report, result)
+    if report["membres"]:
+        campaign.reminder_sent_at = timezone.now()
+        campaign.save(update_fields=["reminder_sent_at"])
+    return report
+
+
 def send_reminders(campaign=None) -> int:
-    """Rappel aux membres dont la tâche n'est pas faite."""
-    from chores.models import Assignment, Campaign
+    """Rappel automatique (cron) aux membres dont la tâche n'est pas faite.
+
+    Une campagne n'est relancée qu'une fois par jour : le cron passe toutes les heures et
+    ``reminder_sent_at`` évite d'empiler un rappel par heure — et, si l'administrateur active
+    l'e-mail sur cet événement, d'envoyer un courriel par heure.
+    """
+    from chores.models import Campaign
 
     campaigns = [campaign] if campaign else list(Campaign.objects.filter(published=True, closed=False))
+    limite = timezone.now() - REMINDER_GAP
     total = 0
     for item in campaigns:
-        pending = Assignment.objects.filter(campaign=item, status__in=("todo", "redo")).select_related("member")
-        if not pending:
+        if item.reminder_sent_at and item.reminder_sent_at > limite:
             continue
-        for assignment in pending:
-            notifications.notify(assignment.member, "menage_reminder", "Ménage : tâche en attente",
-                                 "Il reste « %s » à faire pour %s." % (assignment.task, item.label),
-                                 url="/menage/")
-            total += 1
-        item.reminder_sent_at = timezone.now()
-        item.save(update_fields=["reminder_sent_at"])
+        total += _remind_pending(item, "menage_reminder", "Ménage : tâche en attente")["membres"]
     return total
+
+
+def relance(campaign, actor=None) -> dict[str, int]:
+    """Relance manuelle de l'administration : notification, e-mail et push aux membres en attente."""
+    report = _remind_pending(campaign, "menage_relance",
+                             "Ménage « %s » : tâche en attente" % notifications.short_label(campaign.label))
+    audit.log(actor, "chores.reminder_sent", "planning_menage", campaign,
+              "Relance envoyée à %s membre(s) (%s e-mail(s))" % (report["membres"], report["email"]))
+    return report
 
 
 def postpone_deadline(campaign, new_date, actor=None, notify_pending: bool = True,

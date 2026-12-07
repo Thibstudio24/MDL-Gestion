@@ -1,6 +1,8 @@
 """Écrans d'authentification : connexion, A2F, invitation, bienvenue, ré-authentification."""
 from __future__ import annotations
 
+import logging
+
 from django.contrib import messages
 from django.contrib.auth import logout as django_logout
 from django.contrib.auth.decorators import login_required
@@ -28,6 +30,7 @@ from core.decorators import mark_reauthenticated
 
 RESET_SALT = "mdl-password-reset"
 RESET_MAX_AGE = 3 * 3600
+logger = logging.getLogger("mdl")
 
 
 def _installer_open() -> bool:
@@ -249,8 +252,8 @@ def password_reset_request(request):
                     ) % (user.first_name or "Bonjour", link),
                     kind="password_reset", urgent=True, immediat=True,
                 )
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001 - la réponse ne doit pas révéler si le compte existe
+                logger.exception("mot de passe oublié : e-mail non mis en file (compte %s)", user.pk)
         messages.info(request, _("Si un compte correspond à cette adresse, un lien vient d'être envoyé."))
         return redirect("auth:login")
     return render(request, "accounts/password_reset.html", {"form": form, "page_title": "Mot de passe oublié"})

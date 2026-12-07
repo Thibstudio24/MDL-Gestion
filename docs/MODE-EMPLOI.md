@@ -190,8 +190,11 @@ un tableur : c'est lui qui donne, par membre, les créneaux disponibles et indis
 
 ## 20. Relancer, décaler la date butoir et clôturer une campagne
 
-Planning → **Relancer** envoie une notification à tous les membres actifs qui n'ont pas encore
-répondu ; la date du dernier rappel est conservée sur la campagne pour éviter le harcèlement.
+Planning → **Relancer** prévient les membres qui n'ont pas encore répondu : notification dans
+l'application, notification push et e-mail (sauf réglage contraire dans la matrice des
+notifications). La date du dernier rappel est conservée sur la campagne pour éviter le
+harcèlement, et le message qui suit indique combien de membres ont été prévenus, dont combien
+par e-mail.
 
 **Décaler la date butoir** : la carte « Date butoir » de la fiche de campagne permet de choisir
 une nouvelle date de clôture des réponses (boutons « + 1 jour », « + 3 jours », « + 7 jours »

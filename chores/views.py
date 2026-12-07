@@ -16,6 +16,7 @@ from core import permissions
 from core import services as noyau
 from core.decorators import module_required
 from core.models import SchoolYear
+from notifications import services as notifications
 
 MODULE = "planning_menage"
 
@@ -288,8 +289,11 @@ def close(request, pk):
 @require_POST
 def remind(request, pk):
     campaign = get_object_or_404(Campaign, pk=pk)
-    count = services.send_reminders(campaign)
-    messages.success(request, _("%(nombre)s rappel(s) envoyé(s).") % {"nombre": count})
+    report = services.relance(campaign, request.user)
+    notifications.feedback(
+        request, report,
+        succes=_("Relance envoyée à %(nombre)s membre(s)"),
+        vide=_("Aucune tâche en attente : aucun rappel envoyé."))
     return redirect("chores:campaign_detail", pk=pk)
 
 

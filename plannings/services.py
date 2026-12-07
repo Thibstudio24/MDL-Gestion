@@ -215,7 +215,7 @@ def answer_grid(campaign, member) -> dict[str, Any]:
 
 
 def publish(campaign, actor) -> None:
-    """Publie la campagne et notifie les membres."""
+    """Publie la campagne et notifie les membres (canaux selon la matrice : e-mail par défaut)."""
     from accounts.models import User
 
     if campaign.published:
@@ -226,7 +226,7 @@ def publish(campaign, actor) -> None:
     notifications.notify_many(members, "planning_published", "Planning de la salle",
                               "Indiquez vos disponibilités pour %s avant le %s." % (
                                   campaign.label, campaign.end_date.strftime("%d/%m/%Y")),
-                              url="/planning/%d/" % campaign.pk, channels={"inapp", "push"})
+                              url="/planning/%d/" % campaign.pk)
     audit.log(actor, "planning.published", "planning_salle", campaign, "Campagne publiée : %s" % campaign)
 
 
@@ -236,20 +236,26 @@ def close_campaign(campaign, actor) -> None:
     audit.log(actor, "planning.campaign_closed", "planning_salle", campaign, "Campagne clôturée : %s" % campaign)
 
 
-def send_reminder(campaign, actor=None) -> int:
-    """Rappel unique aux membres qui n'ont pas répondu."""
+def send_reminder(campaign, actor=None) -> dict[str, int]:
+    """Relance les membres qui n'ont pas répondu : notification, e-mail et push selon la matrice.
+
+    Renvoie ce qui est réellement parti (voir ``notifications.notify_report``) : l'écran
+    de l'administrateur peut ainsi signaler une relance qui n'a envoyé aucun e-mail.
+    """
     pending = pending_members(campaign)
     if not pending:
-        return 0
-    notifications.notify_many(pending, "campaign_deadline", "Planning : il manque votre réponse",
-                              "Merci d'indiquer vos disponibilités pour %s avant le %s." % (
-                                  campaign.label, campaign.end_date.strftime("%d/%m/%Y")),
-                              url="/planning/%d/" % campaign.pk)
+        return notifications.empty_report()
+    report = notifications.notify_report(
+        pending, "planning_reminder", "Planning « %s » : il manque votre réponse" % notifications.short_label(
+            campaign.label),
+        "Merci d'indiquer vos disponibilités pour %s avant le %s." % (
+            campaign.label, campaign.end_date.strftime("%d/%m/%Y")),
+        url="/planning/%d/" % campaign.pk)
     campaign.reminder_sent_at = timezone.now()
     campaign.save(update_fields=["reminder_sent_at"])
     audit.log(actor, "planning.reminder_sent", "planning_salle", campaign,
-              "Rappel envoyé à %s membre(s)" % len(pending))
-    return len(pending)
+              "Relance envoyée à %s membre(s) (%s e-mail(s))" % (report["membres"], report["email"]))
+    return report
 
 
 def postpone_deadline(campaign, new_date, actor=None, notify_pending: bool = True,
