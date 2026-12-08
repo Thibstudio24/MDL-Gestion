@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from audit import services as audit
 from chores.disponibilites import disponibilites
-from chores.models import DAYS
+from chores.models import DAYS, cle_tache
 from notifications import services as notifications
 
 #: Intervalle minimal entre deux rappels automatiques d'une même campagne (le cron passe toutes les heures).
@@ -102,18 +102,12 @@ def _disponible(dispos: dict, membre_id: int, tache) -> bool:
 def _candidats(tache, participants: list, dispos: dict, prefs: dict, campaign) -> tuple[list, str | None]:
     """Les membres qui peuvent recevoir cette tâche, et le motif quand il n'y en a aucun.
 
-    Critères, dans l'ordre : réservation individuelle, disponibilité (plage du grand ménage
-    ou jour de la tâche), tâches refusées. Le motif renvoyé est celui du premier critère qui
-    ne laisse personne.
+    Critères, dans l'ordre : disponibilité (plage du grand ménage ou jour de la tâche), puis
+    tâches refusées — le refus porte sur le libellé, donc sur tous les jours de la semaine.
+    La réservation n'exclut personne : elle donne la priorité (voir ``attribuer``).
     """
     if not participants:
         return [], "aucun participant : tous les membres concernés ont décliné la campagne"
-    reserves = {membre.pk for membre in tache.reserved_for.all()}
-    if reserves:
-        participants = [membre for membre in participants if membre.pk in reserves]
-        if not participants:
-            return [], ("réservée à des membres qui ne font pas partie de la campagne "
-                        "(rôle non coché ou campagne déclinée)")
     if tache.grand_menage:
         motif = ("grand ménage non défini : indiquez son jour et ses heures sur la campagne"
                  if not campaign.grand_menage_defini
@@ -123,16 +117,17 @@ def _candidats(tache, participants: list, dispos: dict, prefs: dict, campaign) -
     disponibles = [membre for membre in participants if _disponible(dispos, membre.pk, tache)]
     if not disponibles:
         return [], motif
-    eligibles = [membre for membre in disponibles if tache.pk not in prefs.get(membre.pk, ())]
+    eligibles = [membre for membre in disponibles if cle_tache(tache.label) not in prefs.get(membre.pk, ())]
     if not eligibles:
         return [], "tous les membres disponibles ont refusé cette tâche"
     return eligibles, None
 
 
-def _prefs_refus(campaign) -> dict[int, set[int]]:
+def _prefs_refus(campaign) -> dict[int, set[str]]:
+    """Par membre, les clés des tâches qu'il refuse (valables tous les jours)."""
     from chores.models import ChorePreference
 
-    return {pref.member_id: set(pref.refused_ids)
+    return {pref.member_id: set(pref.refused_keys)
             for pref in ChorePreference.objects.filter(campaign=campaign)}
 
 
@@ -165,12 +160,47 @@ def taches_non_attribuees(campaign) -> list[dict]:
     return rows
 
 
+def reservations_non_honorees(campaign) -> list[dict]:
+    """Membres réservés sur une tâche mais qui ne l'ont pas reçue, avec le motif."""
+    from chores.models import Assignment
+
+    participants = {membre.pk: membre for membre in _participants(campaign)}
+    dispos = disponibilites(campaign, list(participants.values()))
+    prefs = _prefs_refus(campaign)
+    attribues: dict[int, set[int]] = {}
+    for tache_id, membre_id in (Assignment.objects.filter(campaign=campaign, task_def__isnull=False)
+                                .values_list("task_def_id", "member_id")):
+        attribues.setdefault(tache_id, set()).add(membre_id)
+    rows = []
+    for tache in campaign.tasks.prefetch_related("reserved_for"):
+        deja = attribues.get(tache.pk, set())
+        for membre in tache.reserved_for.all():
+            if membre.pk in deja:
+                continue
+            if membre.pk not in participants:
+                motif = "ne fait pas partie de la campagne (rôle non coché ou campagne déclinée)"
+            elif not _disponible(dispos, membre.pk, tache):
+                motif = ("n'est pas disponible pendant le grand ménage" if tache.grand_menage
+                         else "n'est pas disponible le %s" % tache.get_weekday_display())
+            elif cle_tache(tache.label) in prefs.get(membre.pk, ()):
+                motif = "a refusé cette tâche"
+            else:
+                motif = "pas de place : la tâche est limitée à %s personne(s)" % tache.max_members
+            rows.append({"tache": tache, "membre": membre, "raison": motif})
+    return rows
+
+
 def attribuer(campaign, actor, seed: int | None = None) -> dict[str, Any]:
     """Répartit les tâches encore libres entre les membres qui peuvent les faire.
 
-    Contraintes, dans l'ordre : réservation individuelle, disponibilité (plage du grand
-    ménage ou jour de la tâche), tâches refusées. Une tâche dont personne ne peut s'occuper
-    reste non attribuée et est signalée avec son motif.
+    Contraintes : disponibilité (plage du grand ménage ou jour de la tâche) et tâches
+    refusées. Une tâche dont personne ne peut s'occuper reste non attribuée et est signalée
+    avec son motif.
+
+    Réservation : les membres réservés sont attribués d'office, en premier ; s'il reste des
+    places, elles sont ouvertes aux autres membres qui peuvent faire la tâche. Les tâches
+    réservées sont servies avant les autres, pour que leur charge soit connue avant la
+    répartition.
 
     Équité : chaque place va au membre le moins chargé de la campagne, puis à celui qui a le
     moins de tâches ce jour-là, puis au moins chargé sur l'année scolaire ; les égalités sont
@@ -213,18 +243,23 @@ def attribuer(campaign, actor, seed: int | None = None) -> dict[str, Any]:
         if places <= 0:
             continue
         candidats, _motif = _candidats(tache, participants, dispos, prefs, campaign)
-        a_servir.append((len(candidats) / places, picker.random(), tache, candidats, places))
-    a_servir.sort(key=lambda item: (item[0], item[1]))
+        reserves = {membre.pk for membre in tache.reserved_for.all()}
+        servis = reserves & {membre.pk for membre in candidats}
+        a_servir.append((0 if servis else 1, len(candidats) / places, picker.random(),
+                         tache, candidats, reserves, places))
+    a_servir.sort(key=lambda item: item[:3])
 
     crees = []
     with transaction.atomic():
-        for _ratio, _hasard, tache, candidats, places in a_servir:
+        for _reservee, _ratio, _hasard, tache, candidats, reserves, places in a_servir:
             jour = code_jour(campaign.grand_menage_date) if tache.grand_menage else tache.weekday
             deja = par_tache.setdefault(tache.pk, set())
             for _place in range(places):
                 libres = [membre for membre in candidats if membre.pk not in deja]
                 if not libres:
                     break
+                # Les membres réservés d'abord ; les places restantes sont ouvertes à tous.
+                libres = [membre for membre in libres if membre.pk in reserves] or libres
                 choix = min(libres, key=lambda membre: cle(membre, jour))
                 crees.append(Assignment.objects.create(
                     campaign=campaign, member=choix, task=tache.label, task_def=tache,
@@ -328,11 +363,8 @@ def verifier_attribution(campaign, tache, member, weekday: int | None = None) ->
     if tache is None:
         return []
     avertissements = []
-    reserves = {membre.pk for membre in tache.reserved_for.all()}
-    if reserves and member.pk not in reserves:
-        avertissements.append("cette tâche est réservée à d'autres membres")
     pref = ChorePreference.objects.filter(campaign=campaign, member=member).first()
-    if pref and tache.pk in pref.refused_ids:
+    if pref and cle_tache(tache.label) in pref.refused_keys:
         avertissements.append("ce membre a refusé cette tâche")
     dispos = disponibilites(campaign, [member])
     jour = tache.weekday if weekday is None else weekday
@@ -400,33 +432,40 @@ def save_response(member, campaign, choice: str, note: str = ""):
     return item
 
 
-def _valider_refus(campaign, refused) -> list[int]:
-    """Identifiants des tâches de la campagne que le membre refuse (au plus trois, sans doublon)."""
+def _valider_refus(campaign, refused) -> list[str]:
+    """Clés des tâches de la campagne que le membre refuse (au plus trois, sans doublon).
+
+    Accepte un libellé, une clé ou — pour les appels de l'ancienne version — l'identifiant
+    d'une tâche de la campagne. Une tâche retirée entre-temps (clé inconnue) ne compte pas
+    dans la limite ; un même libellé présent plusieurs jours ne compte qu'une fois.
+    """
     from chores.models import MAX_REFUSALS, Task
 
-    ids = []
+    par_cle, par_id = {}, {}
+    for pk, label in Task.objects.filter(campaign=campaign).values_list("pk", "label"):
+        par_cle.setdefault(cle_tache(label), label)
+        par_id[pk] = cle_tache(label)
+    cles = []
     for raw in refused or []:
-        try:
-            valeur = int(raw)
-        except (TypeError, ValueError):
-            continue
-        if valeur not in ids:
-            ids.append(valeur)
-    # Une tâche retirée entre-temps (identifiant inconnu) ne compte pas dans la limite.
-    valides = set(Task.objects.filter(campaign=campaign, pk__in=ids).values_list("pk", flat=True))
-    ids = [valeur for valeur in ids if valeur in valides]
-    if len(ids) > MAX_REFUSALS:
+        texte = str(raw).strip()
+        cle = cle_tache(texte)
+        if cle not in par_cle and texte.isdigit():
+            cle = par_id.get(int(texte), "")  # ancien format : identifiant d'une tâche
+        if cle and cle not in cles:
+            cles.append(cle)
+    if len(cles) > MAX_REFUSALS:
         raise ValueError("Vous pouvez refuser au plus %d tâches : décochez-en %d."
-                         % (MAX_REFUSALS, len(ids) - MAX_REFUSALS))
-    return ids
+                         % (MAX_REFUSALS, len(cles) - MAX_REFUSALS))
+    return cles
 
 
 def repondre(member, campaign, choice: str, note: str = "", refused=None, days=None):
     """Réponse d'un membre : participation, note, trois tâches refusées au plus, jours (secours).
 
-    ``refused`` : identifiants refusés, ``None`` = inchangé. ``days`` : jours disponibles
-    déclarés, ``None`` = inchangé (utile quand aucun planning de la salle n'est publié).
-    Rien n'est enregistré si un refus est invalide.
+    ``refused`` : tâches refusées (libellés ou clés), ``None`` = inchangé ; le refus vaut
+    pour toute la semaine. ``days`` : jours disponibles déclarés, ``None`` = inchangé (utile
+    quand aucun planning de la salle n'est publié). Rien n'est enregistré si un refus est
+    invalide.
     """
     from chores.models import CHOICES, ChorePreference
 
@@ -436,14 +475,14 @@ def repondre(member, campaign, choice: str, note: str = "", refused=None, days=N
         raise ValueError("Cette campagne ne concerne pas votre rôle.")
     if choice not in dict(CHOICES):
         raise ValueError("Réponse invalide : choisissez « J'accepte » ou « Je ne peux pas ».")
-    ids = None if refused is None else _valider_refus(campaign, refused)
+    cles = None if refused is None else _valider_refus(campaign, refused)
     item = save_response(member, campaign, choice, note)
-    if ids is None and days is None:
+    if cles is None and days is None:
         return item
     pref, _created = ChorePreference.objects.get_or_create(campaign=campaign, member=member)
     champs = []
-    if ids is not None:
-        pref.refused = ",".join(str(valeur) for valeur in ids)
+    if cles is not None:
+        pref.refused = ",".join(cles)
         champs.append("refused")
     if days is not None:
         pref.days = ",".join(str(int(jour)) for jour in days if str(jour).isdigit() and int(jour) in dict(DAYS))

@@ -352,8 +352,10 @@ campagne, ajoutez vos propres tâches (« Nouvelle tâche ») ou retirez-en avan
 
 **Régler chaque tâche** (bouton « Modifier » de la carte « Tâches de la campagne ») : libellé,
 jour, lieu, **nombre de personnes au maximum** (1 = une seule ; une tâche peut être confiée à
-plusieurs membres), **réservée à certaines personnes** — individuellement, pas par rôle ; ne
-cochez personne pour la laisser ouverte à tous les membres concernés — et **grand ménage**.
+plusieurs membres), **réservée à certaines personnes** — individuellement, pas par rôle : elles
+sont attribuées d'office et, s'il reste des places, celles-ci sont ouvertes aux autres membres
+disponibles ; ne cochez personne pour la laisser ouverte à tous les membres concernés — et
+**grand ménage**.
 
 **Le grand ménage** se règle dans la carte « Grand ménage et disponibilités » de la fiche de
 campagne : jour, heure de début, heure de fin, et planning de la salle de référence (par défaut
@@ -376,9 +378,11 @@ rappels ne visent que les membres concernés. Changer les rôles après publicat
 les tâches déjà attribuées.
 
 **Les membres** répondent à la campagne : J'accepte / Je ne peux pas, une note, et **les trois
-tâches qu'ils ne veulent absolument pas faire** (au plus trois). Une tâche refusée n'est jamais
-attribuée à celui qui la refuse. Ne pas répondre n'exclut pas : seule la réponse « Je ne peux
-pas » écarte un membre.
+tâches qu'ils ne veulent absolument pas faire** (au plus trois). Le refus porte sur la tâche,
+pas sur un jour : la page du membre propose une case par tâche, avec ses jours entre
+parenthèses, et « Passer le balai » refusé le lundi n'est pas attribué le jeudi non plus, ni
+pendant le grand ménage. Une tâche refusée n'est jamais attribuée à celui qui la refuse. Ne pas
+répondre n'exclut pas : seule la réponse « Je ne peux pas » écarte un membre.
 
 **Publier, puis attribuer** : « Publier (ouvrir aux réponses) » invite les membres concernés à
 répondre. Quand les réponses sont closes, « Attribuer les tâches » répartit les tâches encore
@@ -388,12 +392,19 @@ attribuées.
 
 **Équité** : chaque place va au membre le moins chargé de la campagne, puis à celui qui a le
 moins de tâches ce jour-là, puis au moins chargé sur l'année scolaire ; les tâches les plus
-contraintes (peu de candidats par place) sont servies en premier.
+contraintes (peu de candidats par place) sont servies en premier, et les tâches réservées avant
+les autres, pour que leur charge compte dans la répartition.
 
-**Tâches non attribuées** : une tâche dont personne ne peut s'occuper — aucun membre disponible,
-tous l'ont refusée, ou elle est réservée à quelqu'un qui ne participe pas — n'est jamais attribuée
-au hasard. Elle est listée avec son motif dans la carte « Tâches non attribuées » de la fiche de
-campagne, et un message le signale après chaque attribution.
+**Réservations non honorées** : un membre réservé qui ne peut pas faire la tâche (pas
+disponible ce jour-là ou pendant le grand ménage, tâche refusée, campagne déclinée, ou pas de
+place pour lui) ne bloque jamais la tâche. Une tâche réservée à deux personnes pour trois places
+est complétée par un troisième membre ; la carte « Réservations non honorées » de la fiche de
+campagne indique qui n'a pas été retenu et pourquoi.
+
+**Tâches non attribuées** : une tâche dont personne ne peut s'occuper — aucun membre disponible
+ou tous l'ont refusée — n'est jamais attribuée au hasard. Elle est listée avec son motif dans la
+carte « Tâches non attribuées » de la fiche de campagne, et un message le signale après chaque
+attribution.
 
 **Réarranger** : sur la page de la campagne, chaque tâche attribuée propose un sélecteur de membre
 et de jour — « Appliquer » change le titulaire sans toucher au reste ; un avertissement s'affiche

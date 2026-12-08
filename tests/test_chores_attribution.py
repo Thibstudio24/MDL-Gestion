@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from chores import modele, services
-from chores.models import Assignment, ChorePreference, Response, Task
+from chores.models import Assignment, ChorePreference, Response, Task, cle_tache
 from tests.factories import make_campaign, make_chore_campaign, make_role, make_user
 
 SAMEDI = date(2026, 12, 12)  # un samedi
@@ -104,20 +104,99 @@ class TestReservationIndividuelle:
         Response.objects.create(campaign=campagne, member=equipe[0], choice="decline")
         present_tous_les_jours(planning, equipe)
 
-        rapport = services.attribuer(campagne, None)
+        services.attribuer(campagne, None)
 
-        assert not Assignment.objects.filter(task_def=cible).exists()
-        assert "réservée" in motif(rapport, cible)
+        # la tâche ne reste pas vide pour autant : elle va à un autre membre disponible
+        assert Assignment.objects.get(task_def=cible).member != equipe[0]
+        row = next(row for row in services.reservations_non_honorees(campagne) if row["tache"].pk == cible.pk)
+        assert row["membre"] == equipe[0] and "ne fait pas partie de la campagne" in row["raison"]
 
     def test_reservee_a_un_membre_hors_role(self, campagne, equipe, planning, admin):
         cible = tache(campagne, "Réservée")
         cible.reserved_for.add(admin)  # l'administrateur n'a pas le rôle coché
         present_tous_les_jours(planning, equipe)
 
-        rapport = services.attribuer(campagne, None)
+        services.attribuer(campagne, None)
 
-        assert not Assignment.objects.filter(task_def=cible).exists()
-        assert "réservée" in motif(rapport, cible)
+        assert Assignment.objects.get(task_def=cible).member != admin
+        row = next(row for row in services.reservations_non_honorees(campagne) if row["tache"].pk == cible.pk)
+        assert row["membre"] == admin and "ne fait pas partie de la campagne" in row["raison"]
+
+    def test_tache_reservee_completee_par_un_tiers(self, campagne, equipe, planning):
+        """Trois places, deux membres réservés : un troisième membre complète la tâche."""
+        cible = tache(campagne, "Décaper le foyer", max_members=3)
+        cible.reserved_for.add(equipe[0], equipe[1])
+        present_tous_les_jours(planning, equipe)
+
+        services.attribuer(campagne, None)
+
+        membres = set(Assignment.objects.filter(task_def=cible).values_list("member_id", flat=True))
+        assert len(membres) == 3
+        assert {equipe[0].pk, equipe[1].pk} <= membres  # les deux réservés
+        assert membres - {equipe[0].pk, equipe[1].pk} <= {equipe[2].pk, equipe[3].pk}  # un tiers
+        assert services.reservations_non_honorees(campagne) == []
+
+    def test_tiers_comble_un_reserve_indisponible(self, campagne, equipe, planning):
+        cible = tache(campagne, "Décaper", weekday=LUNDI, max_members=3)
+        cible.reserved_for.add(equipe[0], equipe[1])
+        for membre in (equipe[0], equipe[2], equipe[3]):  # equipe[1] n'est pas disponible le lundi
+            disponible(membre, creneau(planning, LUNDI, 12, 13))
+
+        services.attribuer(campagne, None)
+
+        assert set(Assignment.objects.filter(task_def=cible).values_list("member_id", flat=True)) == {
+            equipe[0].pk, equipe[2].pk, equipe[3].pk}
+        row = next(row for row in services.reservations_non_honorees(campagne) if row["membre"] == equipe[1])
+        assert "n'est pas disponible le lundi" in row["raison"]
+
+    def test_reserve_qui_a_refuse_la_tache(self, campagne, equipe, planning):
+        cible = tache(campagne, "Décaper", weekday=LUNDI)
+        cible.reserved_for.add(equipe[0])
+        present_tous_les_jours(planning, equipe)
+        services.repondre(equipe[0], campagne, "accept", refused=[cible.label])
+
+        services.attribuer(campagne, None)
+
+        assert Assignment.objects.get(task_def=cible).member != equipe[0]
+        row = next(row for row in services.reservations_non_honorees(campagne) if row["membre"] == equipe[0])
+        assert "a refusé cette tâche" in row["raison"]
+
+    def test_plus_de_reserves_que_de_places(self, campagne, equipe, planning):
+        cible = tache(campagne, "Décaper", weekday=LUNDI)
+        cible.reserved_for.add(equipe[0], equipe[1])
+        present_tous_les_jours(planning, equipe)
+
+        services.attribuer(campagne, None)
+
+        assert Assignment.objects.filter(task_def=cible).count() == 1
+        rows = services.reservations_non_honorees(campagne)
+        assert len(rows) == 1 and "pas de place" in rows[0]["raison"]
+
+    def test_les_reserves_sont_servis_avant_le_reste(self, campagne, equipe, planning):
+        """La charge des réservations compte avant de répartir les tâches ouvertes."""
+        reservee = tache(campagne, "Réservée", weekday=LUNDI)
+        reservee.reserved_for.add(equipe[0])
+        tache(campagne, "Ouverte A", weekday=MARDI)
+        tache(campagne, "Ouverte B", weekday=JEUDI)
+        present_tous_les_jours(planning, equipe)
+
+        rapport = services.attribuer(campagne, None, seed=1)
+
+        assert rapport["repartition"][equipe[0].pk] == 1  # jamais deux tâches
+        assert sorted(rapport["repartition"].values()) == [0, 1, 1, 1]
+
+    def test_fiche_de_campagne_signale_les_reservations_non_honorees(self, admin_client, campagne, equipe,
+                                                                    planning):
+        cible = tache(campagne, "Décaper", weekday=LUNDI)
+        cible.reserved_for.add(equipe[0])
+        for membre in equipe[1:]:  # equipe[0] n'est pas disponible le lundi
+            disponible(membre, creneau(planning, LUNDI, 12, 13))
+        services.attribuer(campagne, None)
+
+        page = admin_client.get(reverse("chores:campaign_detail", args=[campagne.pk])).content.decode()
+
+        assert "Réservations non honorées" in page
+        assert "est pas disponible le lundi" in page  # le texte est échappé en HTML
 
     def test_reservation_par_le_formulaire(self, admin_client, campagne, equipe):
         admin_client.post(reverse("chores:task_add", args=[campagne.pk]), {
@@ -273,14 +352,14 @@ class TestRefus:
         tasks = [tache(campagne, "T%s" % i, weekday=i + 1) for i in range(4)]
 
         with pytest.raises(ValueError, match="au plus 3"):
-            services.repondre(equipe[0], campagne, "accept", refused=[t.pk for t in tasks])
+            services.repondre(equipe[0], campagne, "accept", refused=[t.label for t in tasks])
 
         assert Response.objects.count() == 0 and ChorePreference.objects.count() == 0
 
     def test_tache_refusee_jamais_attribuee(self, campagne, equipe, planning):
         cible = tache(campagne, "Nettoyer les toilettes", weekday=LUNDI)
         disponible(equipe[0], creneau(planning, LUNDI, 12, 13))
-        services.repondre(equipe[0], campagne, "accept", refused=[cible.pk])
+        services.repondre(equipe[0], campagne, "accept", refused=[cible.label])
 
         rapport = services.attribuer(campagne, None)
 
@@ -290,30 +369,112 @@ class TestRefus:
     def test_tache_refusee_va_a_un_autre(self, campagne, equipe, planning):
         cible = tache(campagne, "Nettoyer les toilettes", weekday=LUNDI)
         present_tous_les_jours(planning, equipe)
+        services.repondre(equipe[0], campagne, "accept", refused=[cible.label])
+
+        services.attribuer(campagne, None)
+
+        assert Assignment.objects.get(task_def=cible).member != equipe[0]
+
+    def test_refus_vaut_pour_tous_les_jours(self, campagne, equipe, planning):
+        """« Passer le balai » refusé le lundi ne doit pas être attribué le jeudi non plus."""
+        lundi = tache(campagne, "Passer le balai", weekday=LUNDI)
+        jeudi = tache(campagne, "Passer le balai", weekday=JEUDI)
+        present_tous_les_jours(planning, equipe)
+        services.repondre(equipe[0], campagne, "accept", refused=[lundi.label])
+
+        services.attribuer(campagne, None)
+
+        assert not Assignment.objects.filter(task_def__in=[lundi, jeudi], member=equipe[0]).exists()
+        assert Assignment.objects.filter(task_def=lundi).count() == 1
+        assert Assignment.objects.filter(task_def=jeudi).count() == 1
+
+    def test_refus_vaut_aussi_pour_le_grand_menage(self, campagne, equipe, planning):
+        grand_menage(campagne)
+        cible = tache(campagne, "Vider les poubelles", weekday=MERCREDI, grand_menage=True)
+        for membre in equipe:
+            disponible(membre, creneau(planning, SAMEDI_CODE, 14, 15))
+        services.repondre(equipe[0], campagne, "accept", refused=[cible.label])
+
+        services.attribuer(campagne, None)
+
+        assert Assignment.objects.get(task_def=cible).member != equipe[0]
+
+    def test_meme_tache_deux_jours_ne_compte_qu_un_refus(self, campagne, equipe):
+        tache(campagne, "Passer le balai", weekday=LUNDI)
+        tache(campagne, "Passer le balai", weekday=JEUDI)
+        tache(campagne, "Vider les poubelles", weekday=LUNDI)
+        tache(campagne, "Laver les vitres", weekday=LUNDI)
+
+        services.repondre(equipe[0], campagne, "accept",
+                          refused=["Passer le balai", "Passer le balai", "Vider les poubelles",
+                                   "Laver les vitres"])
+
+        assert ChorePreference.objects.get(member=equipe[0]).refused_keys == [
+            "passerlebalai", "viderlespoubelles", "laverlesvitres"]
+
+    def test_casse_et_accents_sans_importance(self, campagne, equipe, planning):
+        cible = tache(campagne, "Passer le balai", weekday=LUNDI)
+        present_tous_les_jours(planning, equipe)
+        services.repondre(equipe[0], campagne, "accept", refused=["passer  le BALAI"])
+
+        services.attribuer(campagne, None)
+
+        assert Assignment.objects.get(task_def=cible).member != equipe[0]
+
+    def test_ancien_identifiant_encore_accepte(self, campagne, equipe, planning):
+        """Une réponse enregistrée avec l'identifiant d'une tâche reste comprise."""
+        cible = tache(campagne, "Passer le balai", weekday=LUNDI)
+        present_tous_les_jours(planning, equipe)
         services.repondre(equipe[0], campagne, "accept", refused=[cible.pk])
 
         services.attribuer(campagne, None)
 
         assert Assignment.objects.get(task_def=cible).member != equipe[0]
 
+    def test_migration_convertit_les_identifiants(self, campagne, equipe):
+        import importlib
+
+        from django.apps import apps as registre
+
+        migration = importlib.import_module("chores.migrations.0005_refus_par_libelle")
+        cible = tache(campagne, "Passer le balai", weekday=LUNDI)
+        pref = ChorePreference.objects.create(campaign=campagne, member=equipe[0], refused=str(cible.pk))
+
+        migration.identifiants_vers_cles(registre, None)
+
+        pref.refresh_from_db()
+        assert pref.refused_keys == ["passerlebalai"]
+
     def test_refus_par_la_page(self, client, campagne, equipe):
         tasks = [tache(campagne, "T%s" % i, weekday=i + 1) for i in range(4)]
         client.force_login(equipe[0])
         donnees = {"campaign": campagne.pk, "choice": "accept", "avec_refus": "1"}
 
-        trop = client.post(reverse("chores:respond"), {**donnees, "refused": [t.pk for t in tasks]}, follow=True)
+        trop = client.post(reverse("chores:respond"),
+                           {**donnees, "refused": [cle_tache(t.label) for t in tasks]}, follow=True)
         assert any("au plus 3" in str(message) for message in trop.context["messages"])
         assert ChorePreference.objects.count() == 0
 
-        client.post(reverse("chores:respond"), {**donnees, "refused": [t.pk for t in tasks[:3]]})
-        assert ChorePreference.objects.get(member=equipe[0]).refused_ids == [t.pk for t in tasks[:3]]
+        client.post(reverse("chores:respond"), {**donnees, "refused": [cle_tache(t.label) for t in tasks[:3]]})
+        assert ChorePreference.objects.get(member=equipe[0]).refused_keys == [cle_tache(t.label) for t in tasks[:3]]
 
     def test_les_refus_d_une_autre_campagne_sont_ignores(self, campagne, equipe):
         tasks = [tache(campagne, "T%s" % i, weekday=i + 1) for i in range(3)]
 
-        services.repondre(equipe[0], campagne, "accept", refused=[t.pk for t in tasks] + [9999])
+        services.repondre(equipe[0], campagne, "accept", refused=[t.label for t in tasks] + ["9999"])
 
-        assert ChorePreference.objects.get(member=equipe[0]).refused_ids == [t.pk for t in tasks]
+        assert ChorePreference.objects.get(member=equipe[0]).refused_keys == [cle_tache(t.label) for t in tasks]
+
+    def test_page_membre_une_case_par_tache(self, client, campagne, equipe):
+        tache(campagne, "Passer le balai", weekday=LUNDI)
+        tache(campagne, "Passer le balai", weekday=JEUDI)
+        tache(campagne, "Vider les poubelles", weekday=LUNDI)
+        client.force_login(equipe[0])
+
+        page = client.get(reverse("chores:chores_list")).content.decode()
+
+        assert page.count('name="refused"') == 2  # une case par tâche, pas par jour
+        assert "lundi, jeudi" in page and "toute la semaine" in page
 
 
 class TestEquite:

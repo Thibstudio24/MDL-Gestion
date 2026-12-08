@@ -18,12 +18,12 @@ from __future__ import annotations
 
 import csv
 import io
-import unicodedata
 from typing import Any
 
 from django.db import transaction
 
 from audit import services as audit
+from chores.models import cle_tache
 
 COLONNES = ["Tâche", "Jour", "Lieu"]
 MAX_LIGNES = 500
@@ -41,9 +41,7 @@ ALIAS = {
 
 def _normalise(value: str) -> str:
     """« Tâche » → « tache » : comparable sans accents ni ponctuation."""
-    value = unicodedata.normalize("NFD", (value or "").strip().lower())
-    value = "".join(char for char in value if unicodedata.category(char) != "Mn")
-    return "".join(char for char in value if char.isalnum())
+    return cle_tache(value)
 
 
 def _nom(value: str) -> str:

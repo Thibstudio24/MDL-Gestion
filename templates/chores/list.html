@@ -29,17 +29,17 @@
 <p class="field-help">Ne rien cocher = présent tous les jours.</p></div>
 {% endif %}
 <div class="field"><span class="field-label">Les trois tâches que je ne veux absolument pas faire</span>
-<div class="form-row">{% for tache in tasks %}
-<label class="checkbox"><input type="checkbox" name="refused" value="{{ tache.pk }}" {% if tache.pk in pref_refused %}checked{% endif %}> {{ tache.label }}{% if tache.grand_menage %} (grand ménage){% else %} ({{ tache.get_weekday_display }}){% endif %}</label>
+<div class="form-row">{% for item in refusables %}
+<label class="checkbox"><input type="checkbox" name="refused" value="{{ item.cle }}" {% if item.cle in pref_refused %}checked{% endif %}> {{ item.label }} <span class="small muted">({{ item.jours|join:", " }})</span></label>
 {% empty %}<span class="small">Aucune tâche définie pour cette campagne.</span>{% endfor %}</div>
-<p class="field-help">Au plus {{ max_refusals }} tâches. Une tâche refusée ne vous sera jamais attribuée.</p></div>
+<p class="field-help">Au plus {{ max_refusals }} tâches. Un refus vaut pour toute la semaine : vous ne recevrez cette tâche aucun jour, ni pendant le grand ménage.</p></div>
 <button type="submit" class="btn btn-primary">Enregistrer ma réponse</button></form></div></div>
 {% elif concerne and not campaign.closed %}
 <div class="card"><div class="card-head"><h3>{{ campaign.label }} — ma réponse</h3></div><div class="card-body">
 <p>{% if not campaign.published %}La campagne n'est pas encore publiée.{% else %}La date limite de réponse est passée : les tâches sont attribuées.{% endif %}</p>
 {% include "chores/_dispo.html" %}
 <p class="small">{% if response %}Votre réponse : <strong>{{ response.get_choice_display }}</strong>{% if response.note %} — {{ response.note }}{% endif %}.{% else %}Vous n'avez pas répondu.{% endif %}
-Tâches refusées : {% if pref_refused %}{% for tache in tasks %}{% if tache.pk in pref_refused %}{{ tache.label }}{% if not forloop.last %}, {% endif %}{% endif %}{% endfor %}{% else %}aucune{% endif %}.</p></div></div>
+Tâches refusées : {% if pref_refused_labels %}{{ pref_refused_labels|join:", " }}{% else %}aucune{% endif %}.</p></div></div>
 {% endif %}
 <div class="kpi-grid">
   <div class="kpi"><span class="kpi-label">Tâches</span><strong class="kpi-value">{{ progress.total }}</strong><span class="kpi-hint">{{ campaign.label }}</span></div>

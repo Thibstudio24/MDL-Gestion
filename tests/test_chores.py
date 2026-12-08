@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from chores import services
-from chores.models import Assignment, Response
+from chores.models import Assignment, Response, cle_tache
 
 
 class TestAttribution:
@@ -224,7 +224,8 @@ class TestPreferencesEtChoixDesTaches:
 
         tasks = services.ensure_tasks(chore_campaign)
         make_user("autre@mdl.test", "Autre")
-        ChorePreference.objects.create(campaign=chore_campaign, member=member, refused=str(tasks[0].pk))
+        ChorePreference.objects.create(campaign=chore_campaign, member=member,
+                                       refused=cle_tache(tasks[0].label))
         services.generate_assignments(chore_campaign, admin)
         affectee = Assignment.objects.get(campaign=chore_campaign, task_def=tasks[0])
         assert affectee.member != member
@@ -264,7 +265,8 @@ class TestPreferencesEtChoixDesTaches:
                                       "avec_jours": "1", "days": ["1", "3"],
                                       "refused": [str(tasks[0].pk)]})
         pref = ChorePreference.objects.get(campaign=chore_campaign, member=member)
-        assert reponse.status_code == 302 and pref.days_list == [1, 3] and pref.refused_ids == [tasks[0].pk]
+        assert (reponse.status_code == 302 and pref.days_list == [1, 3]
+                and pref.refused_keys == [cle_tache(tasks[0].label)])
         assert Response.objects.get(campaign=chore_campaign, member=member).choice == "accept"
 
 

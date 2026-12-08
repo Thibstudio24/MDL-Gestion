@@ -1,6 +1,8 @@
 """Planning de ménage : campagnes, tâches attribuées, preuves photographiques."""
 from __future__ import annotations
 
+import unicodedata
+
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
 from django.db import models
@@ -23,6 +25,17 @@ MAX_REFUSALS = 3
 def code_jour(jour) -> int:
     """Code de jour de ``DAYS`` (1 = lundi … 6 = samedi, 0 = dimanche) pour une date."""
     return (jour.weekday() + 1) % 7
+
+
+def cle_tache(label: str) -> str:
+    """Clé d'une tâche pour les refus : libellé sans accents, casse ni ponctuation.
+
+    « Passer le balai » et « passer  le BALAI » donnent la même clé : un refus porte sur la
+    tâche, pas sur un jour, un lieu ni une orthographe exacte.
+    """
+    value = unicodedata.normalize("NFD", (label or "").strip().lower())
+    value = "".join(char for char in value if unicodedata.category(char) != "Mn")
+    return "".join(char for char in value if char.isalnum())
 
 
 class Campaign(models.Model):
@@ -119,9 +132,11 @@ class Task(models.Model):
 class ChorePreference(models.Model):
     """Par membre et par campagne : jours de présence et tâches refusées.
 
-    ``days`` : jours disponibles séparés par des virgules (« 1,4,5 »), vide =
-    tous. ``refused`` : identifiants de tâches refusées, séparés par des
-    virgules. L'attribution les respecte autant que possible.
+    ``days`` : jours disponibles séparés par des virgules (« 1,4,5 »), vide = tous.
+    ``refused`` : clés des tâches refusées (``cle_tache`` du libellé), séparées par des
+    virgules. Le refus vaut pour toute la semaine : « Passer le balai » est refusé le lundi
+    comme le jeudi, et pendant le grand ménage. L'attribution ne passe jamais une tâche
+    refusée à celui qui la refuse.
     """
 
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name="preferences")
@@ -143,8 +158,8 @@ class ChorePreference(models.Model):
         return [int(x) for x in self.days.split(",") if x.strip().isdigit()]
 
     @property
-    def refused_ids(self) -> list[int]:
-        return [int(x) for x in self.refused.split(",") if x.strip().isdigit()]
+    def refused_keys(self) -> list[str]:
+        return [x for x in self.refused.split(",") if x]
 
 
 class Assignment(models.Model):

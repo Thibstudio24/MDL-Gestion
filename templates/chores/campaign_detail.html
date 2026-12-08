@@ -12,9 +12,9 @@
 <form method="post" action="{% url 'chores:campaign_delete' campaign.pk %}" style="display:inline">{% csrf_token %}
 <button class="btn btn-ghost btn-sm" data-confirm-click="Supprimer cette campagne et les tâches attribuées ?">{% icon 'trash' 14 %} Supprimer</button></form></div></div>
 {% if not campaign.closed %}<div class="alert alert-info"><span>{% icon 'info' 18 %}</span><div>
-<strong>Comment ça marche :</strong> 1. publiez la campagne : les membres concernés répondent (J'accepte / Je ne peux pas, et les trois tâches qu'ils refusent) ;
+<strong>Comment ça marche :</strong> 1. publiez la campagne : les membres concernés répondent (J'accepte / Je ne peux pas, et les trois tâches qu'ils refusent, pour toute la semaine) ;
 2. quand les réponses sont closes et que le planning de la salle est à jour, cliquez sur « Attribuer les tâches » : elles sont réparties entre les membres disponibles,
-en tenant compte des refus et des réservations. Une attribution ne modifie jamais les tâches déjà attribuées.</div></div>{% endif %}
+en tenant compte des refus et des réservations (les membres réservés sont attribués d'office, les places restantes sont ouvertes). Une attribution ne modifie jamais les tâches déjà attribuées.</div></div>{% endif %}
 <div class="grid-2">
 <div class="card"><div class="card-head"><h3>Rôles concernés</h3><span class="grow"></span>
 <span class="small muted">{{ concerned_count }} membre(s) actif(s)</span></div>
@@ -45,7 +45,7 @@ et disponible au grand ménage s'il a coché un créneau qui chevauche sa plage.
 <td>{{ tache.label }}</td><td>{{ tache.zone }}</td>
 <td class="num">{{ tache.nb_attribues }}/{{ tache.max_members }}</td>
 <td>{% if tache.grand_menage %}oui{% else %}non{% endif %}</td>
-<td class="small">{% if tache.reserved_names %}{{ tache.reserved_names|join:", " }}{% else %}tout le monde{% endif %}</td>
+<td class="small">{% if tache.reserved_names %}{{ tache.reserved_names|join:", " }}<div class="small muted">d'office ; places restantes ouvertes</div>{% else %}tout le monde{% endif %}</td>
 <td class="right nowrap"><a class="btn btn-ghost btn-sm" href="{% url 'chores:task_edit' campaign.pk tache.pk %}" title="Modifier cette tâche">{% icon 'edit' 14 %}</a>
 <form method="post" action="{% url 'chores:task_delete' tache.pk %}" style="display:inline">{% csrf_token %}
 <button class="btn btn-ghost btn-sm" data-confirm-click="Retirer cette tâche de la campagne ?">{% icon 'trash' 14 %}</button></form></td></tr>
@@ -57,6 +57,13 @@ et disponible au grand ménage s'il a coché un créneau qui chevauche sa plage.
 modifiez-la dans un tableur (ajoutez ou retirez une ligne, changez un jour ou un lieu), puis importez-la : le fichier
 remplace la liste des tâches. Si une ligne est invalide, rien n'est importé. L'import ne touche ni aux attributions
 (qui fait quoi, quel jour), ni aux réservations, ni au grand ménage : une tâche déjà attribuée n'est pas retirée.</p></div></div>
+{% if reservations_non_honorees %}
+<div class="card"><div class="card-head"><h3>Réservations non honorées</h3></div>
+<div class="card-body tight"><div class="table-wrap"><table class="data">
+<thead><tr><th>Tâche</th><th>Membre réservé</th><th>Motif</th></tr></thead>
+<tbody>{% for row in reservations_non_honorees %}<tr><td>{{ row.tache.label }}</td><td>{{ row.membre.get_full_name }}</td><td class="small">{{ row.raison }}</td></tr>{% endfor %}</tbody>
+</table></div><p class="small muted" style="padding:8px 12px">Ces membres étaient réservés sur une tâche mais ne l'ont pas reçue : la tâche a été confiée à quelqu'un d'autre pour ne pas rester incomplète. Corrigez le motif (disponibilité, refus, nombre de places) puis cliquez sur « Attribuer les tâches ».</p></div></div>
+{% endif %}
 {% if campaign.published and non_attribuees %}
 <div class="card"><div class="card-head"><h3>Tâches non attribuées</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">

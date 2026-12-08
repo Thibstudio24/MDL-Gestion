@@ -9,7 +9,11 @@ ajouts suivants.
 ### Ménage : réservations, grand ménage, refus et répartition équitable
 * **Réserver une tâche à certaines personnes** (individuellement, pas par rôle) : champ
   « Réserver à ces personnes » de la tâche ; ne cocher personne la laisse ouverte à tous les
-  membres concernés.
+  membres concernés. Les personnes réservées sont attribuées d'office et, s'il reste des
+  places, elles sont ouvertes aux autres membres disponibles : une tâche réservée à deux
+  personnes pour trois places est complétée par un troisième membre. Un membre réservé qui ne
+  peut pas faire la tâche (indisponible, tâche refusée, campagne déclinée, pas de place) ne la
+  bloque jamais ; la carte « Réservations non honorées » de la fiche de campagne dit pourquoi.
 * **Nombre de personnes au maximum par tâche** : une tâche peut être confiée à plusieurs
   membres, jusqu'à ce nombre ; les attributions déjà faites comptent dans la limite.
 * **Grand ménage** : jour, heure de début et heure de fin sur la campagne, et case « grand
@@ -21,15 +25,18 @@ ajouts suivants.
   plus récent publié de l'année. Sans planning publié, les jours déclarés font foi et un
   avertissement le signale.
 * **Réponse des membres** : J'accepte / Je ne peux pas, une note et **les trois tâches qu'ils ne
-  veulent absolument pas faire** (au plus trois). Une tâche refusée n'est jamais attribuée à
-  celui qui la refuse ; ne pas répondre n'exclut pas.
+  veulent absolument pas faire** (au plus trois). Le refus porte sur la tâche, pas sur un jour :
+  la page du membre propose une case par tâche, avec ses jours entre parenthèses, et une tâche
+  refusée n'est jamais attribuée à celui qui la refuse, quel que soit le jour de la semaine,
+  grand ménage compris. Ne pas répondre n'exclut pas.
 * **Publier, puis attribuer** : la publication ouvre la campagne aux réponses ; « Attribuer les
   tâches » répartit les tâches encore libres et prévient les membres qui en reçoivent ;
   « Réattribuer » recalcule tout (les tâches ni faites ni validées). Une attribution ne modifie
   jamais les tâches déjà attribuées.
 * **Répartition équitable** : chaque place va au membre le moins chargé de la campagne, puis à
   celui qui a le moins de tâches ce jour-là, puis au moins chargé sur l'année scolaire ; les
-  tâches les plus contraintes sont servies en premier.
+  tâches les plus contraintes sont servies en premier, et les tâches réservées avant les
+  autres, pour que leur charge compte dans la répartition.
 * **Tâches non attribuées** : une tâche dont personne ne peut s'occuper n'est jamais attribuée
   au hasard ; elle est listée avec son motif sur la fiche de campagne.
 * Fiche de campagne : nouvelle carte « Grand ménage et disponibilités », tableau des membres

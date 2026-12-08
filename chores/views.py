@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 from audit import services as audit
 from chores import disponibilites as dispo
 from chores import modele, services
-from chores.models import DAYS, MAX_REFUSALS, Assignment, Campaign, ChorePreference, Response, Task
+from chores.models import DAYS, MAX_REFUSALS, Assignment, Campaign, ChorePreference, Response, Task, cle_tache
 from core import permissions
 from core import services as noyau
 from core.decorators import module_required
@@ -80,7 +80,9 @@ class TaskForm(forms.ModelForm):
         self.fields["reserved_for"].required = False
         self.fields["reserved_for"].label = _("Réserver à ces personnes")
         self.fields["reserved_for"].help_text = _(
-            "Ne cochez personne pour laisser la tâche ouverte à tous les membres concernés.")
+            "Les personnes cochées sont attribuées d'office ; s'il reste des places, elles sont "
+            "ouvertes aux autres membres disponibles. Ne cochez personne pour laisser la tâche "
+            "ouverte à tous les membres concernés.")
         self.fields["max_members"].required = False
         self.fields["max_members"].min_value = 1
         self.fields["max_members"].max_value = 20
@@ -160,6 +162,20 @@ def _campaign_for(user, today):
     return ouvertes[0] if ouvertes else base.order_by("-start_date").first()
 
 
+def _taches_refusables(campaign) -> list[dict]:
+    """Une entrée par tâche (libellé) avec ses jours : un refus vaut pour toute la semaine."""
+    par_cle: dict[str, dict] = {}
+    for tache in campaign.tasks.all():
+        cle = cle_tache(tache.label)
+        if not cle:
+            continue
+        entree = par_cle.setdefault(cle, {"cle": cle, "label": tache.label, "jours": []})
+        jour = "grand ménage" if tache.grand_menage else tache.get_weekday_display()
+        if jour not in entree["jours"]:
+            entree["jours"].append(jour)
+    return sorted(par_cle.values(), key=lambda entree: entree["label"].lower())
+
+
 @module_required(MODULE)
 def chores_list(request):
     """Mes tâches de la semaine et ma réponse à la campagne en cours."""
@@ -169,14 +185,17 @@ def chores_list(request):
             .order_by("-campaign__start_date", "weekday"))[:20]
     response = Response.objects.filter(campaign=campaign, member=request.user).first() if campaign else None
     pref = ChorePreference.objects.filter(campaign=campaign, member=request.user).first() if campaign else None
+    refusables = _taches_refusables(campaign) if campaign else []
+    cles_refusees = pref.refused_keys if pref else []
     return render(request, "chores/list.html", {
         "page_title": _("Planning de ménage"), "campaign": campaign, "mine": mine, "response": response,
         "progress": services.campaign_progress(campaign) if campaign else None,
         "can_edit": permissions.can_edit(request.user, MODULE),
-        "days": DAYS, "tasks": list(campaign.tasks.all()) if campaign else [],
+        "days": DAYS, "refusables": refusables,
         "pref": pref,
         "pref_days": pref.days_list if pref else [],
-        "pref_refused": pref.refused_ids if pref else [],
+        "pref_refused": cles_refusees,
+        "pref_refused_labels": [entree["label"] for entree in refusables if entree["cle"] in cles_refusees],
         "concerne": campaign.concerns(request.user) if campaign else False,
         "dispo": dispo.resume_membre(campaign, request.user) if campaign else None,
         "max_refusals": MAX_REFUSALS,
@@ -279,7 +298,9 @@ def campaign_detail(request, pk):
                    .order_by("last_name", "first_name"))
     responses = {item.member_id: item for item in Response.objects.filter(campaign=campaign)}
     prefs = {pref.member_id: pref for pref in ChorePreference.objects.filter(campaign=campaign)}
-    labels = {tache.pk: tache.label for tache in tasks}
+    libelles = {}
+    for tache in tasks:
+        libelles.setdefault(cle_tache(tache.label), tache.label)
     counts = Counter(assignments.values_list("member_id", flat=True))
     par_tache = Counter(assignments.values_list("task_def_id", flat=True))
     for tache in tasks:
@@ -292,7 +313,8 @@ def campaign_detail(request, pk):
         "reponse": responses.get(membre.pk),
         "jours_labels": [str(nom) for code, nom in DAYS if code in dispos["jours"].get(membre.pk, ())],
         "grand_menage": None if grand_menage is None else bool(grand_menage.get(membre.pk, False)),
-        "refus": [labels.get(i, "#%s" % i) for i in (prefs[membre.pk].refused_ids if membre.pk in prefs else [])],
+        "refus": [libelles[cle] for cle in (prefs[membre.pk].refused_keys if membre.pk in prefs else [])
+                  if cle in libelles],
         "taches": counts.get(membre.pk, 0),
     } for membre in members]
     return render(request, "chores/campaign_detail.html", {
@@ -306,6 +328,8 @@ def campaign_detail(request, pk):
         "planning_reference": dispos["planning"],
         "source_dispo": dispos["source"],
         "non_attribuees": services.taches_non_attribuees(campaign) if campaign.published else [],
+        "reservations_non_honorees": (services.reservations_non_honorees(campaign)
+                                      if campaign.published and assignments.exists() else []),
         "concerned_count": len(concerned),
         "date_butoir": campaign.response_deadline,
         "date_butoir_valeur": max(campaign.response_deadline, timezone.localdate()),
@@ -441,6 +465,11 @@ def _retour_attribution(request, campaign, rapport: dict, verbe: str) -> None:
     for row in rapport["non_attribuees"]:
         messages.warning(request, _("« %(tache)s » n'a pas pu être attribuée : %(raison)s.") % {
             "tache": row["tache"].label, "raison": row["raison"]})
+    for row in services.reservations_non_honorees(campaign):
+        messages.warning(request, _("« %(tache)s » : %(membre)s était réservé(e) mais ne l'a pas reçue "
+                                    "(%(raison)s).") % {"tache": row["tache"].label,
+                                                        "membre": row["membre"].get_full_name() or row["membre"].email,
+                                                        "raison": row["raison"]})
 
 
 @module_required(MODULE, edit=True)
