@@ -7,5 +7,6 @@
 <button type="submit" class="btn btn-primary">Enregistrer</button></form>
 <p class="small muted">Payload envoyé (aucun nom, aucun contenu) :</p>
 <pre>{{ payload }}</pre>
-<p class="small muted">Dernier contact : {{ install.last_ping_at|date_fr:"%d/%m/%Y %H:%M"|default:"jamais" }}{% if install.last_error %} — erreur : {{ install.last_error|truncatechars:120 }}{% endif %}</p></div></div>
+<p class="small muted">Adresse de la centrale : <strong>{{ hub_url|default:"aucune (la liaison est désactivée)" }}</strong> · dernier contact : {{ install.last_ping_at|date_fr:"%d/%m/%Y %H:%M"|default:"jamais" }}{% if install.last_error %} — dernière erreur : {{ install.last_error|truncatechars:160 }}{% endif %}</p>
+<p class="small muted">Le contact part tout seul (traitement horaire et pompe de fond) ; « Tester le contact » le déclenche immédiatement.</p></div></div>
 {% endblock %}

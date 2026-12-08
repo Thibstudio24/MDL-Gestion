@@ -2,38 +2,44 @@
 {% load ui %}
 {% block content %}
 <div class="page-head"><div><h2 class="page-heading">Planning de ménage</h2>
-<p class="page-help">Chaque membre reçoit une tâche par semaine, dépose une photo une fois faite, puis le bureau valide. Une tâche refusée repasse à faire avec un motif.</p></div>
+<p class="page-help">Chaque membre répond à la campagne, reçoit ses tâches selon ses disponibilités, dépose une photo une fois la tâche faite, puis le bureau valide. Une tâche refusée repasse à faire avec un motif.</p></div>
 <div class="page-actions">{% if can_edit %}<a class="btn btn-ghost btn-sm" href="{% url 'chores:admin_tracking' %}">{% icon 'chart' 14 %} Suivi</a>
 <a class="btn btn-ghost btn-sm" href="{% url 'chores:campaigns' %}">{% icon 'calendar' 14 %} Campagnes</a>{% endif %}</div></div>
 {% if campaign %}
 {% if not concerne %}<div class="alert alert-info"><span>{% icon 'info' 18 %}</span>
 <div><strong>Cette campagne ne concerne pas votre rôle.</strong> Elle est réservée à : {{ campaign.roles_label }}.</div></div>{% endif %}
-{% if campaign.is_open and not response and concerne %}
-<div class="card"><div class="card-head"><h3>{{ campaign.label }} — votre réponse</h3></div><div class="card-body">
-<p>{{ campaign.description|default:"Merci de répondre avant la date butoir." }} Réponses jusqu'au <strong>{{ campaign.response_deadline|date_fr }}</strong>.</p>
-<form method="post" action="{% url 'chores:respond' %}" class="form-row">{% csrf_token %}
+{% if campaign.is_open and concerne %}
+<div class="card"><div class="card-head"><h3>{{ campaign.label }} — ma réponse</h3></div><div class="card-body">
+<p>{{ campaign.description }} Réponses jusqu'au <strong>{{ campaign.response_deadline|date_fr }}</strong>.</p>
+{% include "chores/_dispo.html" %}
+<form method="post" action="{% url 'chores:respond' %}" data-max-refusals="{{ max_refusals }}">{% csrf_token %}
 <input type="hidden" name="campaign" value="{{ campaign.pk }}">
+<input type="hidden" name="avec_refus" value="1">
+<div class="form-row">
 <label class="field"><span class="field-label">Ma réponse</span><select name="choice">
-<option value="accept">J'accepte</option><option value="decline">Je ne peux pas</option></select></label>
-<label class="field"><span class="field-label">Note</span><input type="text" name="note" maxlength="240" placeholder="Ex. : absent le jeudi"></label>
-<button type="submit" class="btn btn-primary">Répondre</button></form></div></div>
-{% endif %}
-{% if not campaign.closed and concerne %}
-<div class="card"><div class="card-head"><h3>Mes préférences pour {{ campaign.label }}</h3></div><div class="card-body">
-<p class="page-help">Indiquez vos jours de présence et cochez les tâches que vous ne pouvez pas faire :
-l'attribution en tiendra compte autant que possible. Modifiable tant que la campagne n'est pas close.</p>
-<form method="post" action="{% url 'chores:save_prefs' %}">{% csrf_token %}
-<input type="hidden" name="campaign" value="{{ campaign.pk }}">
+<option value="accept"{% if response.choice == 'accept' %} selected{% endif %}>J'accepte</option>
+<option value="decline"{% if response.choice == 'decline' %} selected{% endif %}>Je ne peux pas</option></select></label>
+<label class="field grow"><span class="field-label">Note</span><input type="text" name="note" maxlength="240" value="{{ response.note }}" placeholder="Ex. : absent le jeudi"></label>
+</div>
+{% if dispo.source == 'declare' %}<input type="hidden" name="avec_jours" value="1">
 <div class="field"><span class="field-label">Mes jours de présence</span>
 <div class="form-row">{% for code, nom in days %}
 <label class="checkbox"><input type="checkbox" name="days" value="{{ code }}" {% if code in pref_days %}checked{% endif %}> {{ nom }}</label>
 {% endfor %}</div>
 <p class="field-help">Ne rien cocher = présent tous les jours.</p></div>
-<div class="field"><span class="field-label">Tâches que je ne peux pas faire</span>
-<div class="form-row">{% for tache in tasks %}
-<label class="checkbox"><input type="checkbox" name="refused" value="{{ tache.pk }}" {% if tache.pk in pref_refused %}checked{% endif %}> {{ tache.label }} ({{ tache.get_weekday_display }})</label>
-{% empty %}<span class="small">Aucune tâche définie pour cette campagne.</span>{% endfor %}</div></div>
-<button type="submit" class="btn btn-primary">Enregistrer mes préférences</button></form></div></div>
+{% endif %}
+<div class="field"><span class="field-label">Les trois tâches que je ne veux absolument pas faire</span>
+<div class="form-row">{% for item in refusables %}
+<label class="checkbox"><input type="checkbox" name="refused" value="{{ item.cle }}" {% if item.cle in pref_refused %}checked{% endif %}> {{ item.label }} <span class="small muted">({{ item.jours|join:", " }})</span></label>
+{% empty %}<span class="small">Aucune tâche définie pour cette campagne.</span>{% endfor %}</div>
+<p class="field-help">Au plus {{ max_refusals }} tâches. Un refus vaut pour toute la semaine : vous ne recevrez cette tâche aucun jour, ni pendant le grand ménage.</p></div>
+<button type="submit" class="btn btn-primary">Enregistrer ma réponse</button></form></div></div>
+{% elif concerne and not campaign.closed %}
+<div class="card"><div class="card-head"><h3>{{ campaign.label }} — ma réponse</h3></div><div class="card-body">
+<p>{% if not campaign.published %}La campagne n'est pas encore publiée.{% else %}La date limite de réponse est passée : les tâches sont attribuées.{% endif %}</p>
+{% include "chores/_dispo.html" %}
+<p class="small">{% if response %}Votre réponse : <strong>{{ response.get_choice_display }}</strong>{% if response.note %} — {{ response.note }}{% endif %}.{% else %}Vous n'avez pas répondu.{% endif %}
+Tâches refusées : {% if pref_refused_labels %}{{ pref_refused_labels|join:", " }}{% else %}aucune{% endif %}.</p></div></div>
 {% endif %}
 <div class="kpi-grid">
   <div class="kpi"><span class="kpi-label">Tâches</span><strong class="kpi-value">{{ progress.total }}</strong><span class="kpi-hint">{{ campaign.label }}</span></div>
@@ -44,11 +50,11 @@ l'attribution en tiendra compte autant que possible. Modifiable tant que la camp
 {% endif %}
 <div class="card"><div class="card-head"><h3>Mes tâches</h3></div>
 <div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Semaine</th><th>Jour</th><th>Tâche</th><th>Lieu</th><th>État</th><th>Photo</th><th></th></tr></thead>
+<thead><tr><th>Semaine</th><th>Quand</th><th>Tâche</th><th>Lieu</th><th>État</th><th>Photo</th><th></th></tr></thead>
 <tbody>{% for item in mine %}<tr>
-<td>{{ item.campaign.label }}</td><td>{{ item.get_weekday_display|capfirst }}</td>
+<td>{{ item.campaign.label }}</td><td>{{ item.periode_label|capfirst }}</td>
 <td>{{ item.task }}</td><td>{{ item.zone }}</td>
-<td>{% if item.status == 'todo' %}{% status_badge "pending" "à faire" %}{% elif item.status == 'done' %}{% status_badge "active" "à valider" %}{% elif item.status == 'validated' %}{% status_badge "success" "validé" %}{% else %}{% status_badge "closed" "à refaire" %}{% endif %}
+<td>{% if item.status == 'todo' %}{% status_badge "pending" "à faire" %}{% elif item.status == 'done' %}{% status_badge "done" "à valider" %}{% elif item.status == 'validated' %}{% status_badge "validated" "validé" %}{% else %}{% status_badge "redo" "à refaire" %}{% endif %}
 {% if item.is_late %} <span class="badge badge-danger">en retard</span>{% endif %}</td>
 <td>{% if item.proof %}<a href="{{ item.proof.url }}">Voir la photo</a>{% else %}—{% endif %}</td>
 <td class="right">{% if item.status == 'todo' or item.status == 'redo' %}
@@ -59,3 +65,4 @@ l'attribution en tiendra compte autant que possible. Modifiable tant que la camp
 {% empty %}<tr><td colspan="7">{% include "partials/_empty.html" with text="Aucune tâche ne vous est attribuée pour l'instant." %}</td></tr>{% endfor %}</tbody>
 </table></div></div></div>
 {% endblock %}
+{% block scripts %}<script src="{% static_path 'js/menage.js' %}" defer></script>{% endblock %}

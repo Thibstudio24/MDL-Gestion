@@ -366,6 +366,7 @@ class Installation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, null=True)
     registered_at = models.DateTimeField(null=True, blank=True)
     last_ping_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(_("dernière tentative de contact"), null=True, blank=True)
     last_error = models.TextField(blank=True)
     pending_update = models.CharField(_("mise à jour proposée"), max_length=20, blank=True)
     interventions = models.JSONField(default=list, blank=True)

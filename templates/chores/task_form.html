@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block content %}
+<div class="page-head"><div><h2 class="page-heading">{{ page_title }}</h2>
+<p class="page-help">Campagne « {{ campaign.label }} ». Une tâche peut être réservée à certaines personnes, ouverte à plusieurs
+(jusqu'au nombre maximum) et marquée « grand ménage » (seuls les membres disponibles sur sa plage pourront la recevoir).</p></div>
+<div class="page-actions"><a class="btn btn-ghost btn-sm" href="{% url 'chores:campaign_detail' campaign.pk %}">Retour</a></div></div>
+<div class="card"><div class="card-body"><form method="post">{% csrf_token %}
+<div class="form-grid">{% include "partials/_form.html" %}</div>
+<button type="submit" class="btn btn-primary">Enregistrer la tâche</button></form></div></div>
+{% endblock %}

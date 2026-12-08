@@ -8,10 +8,10 @@
 {% if campaign %}<form method="post" action="{% url 'chores:remind' campaign.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">{% icon 'megaphone' 14 %} Relancer</button></form>{% endif %}</div></div>
 {% if campaign and campaign.published %}{% include "partials/_pending_card.html" with pending=progress.missing_members titre="Qui n'a pas répondu ?" %}{% endif %}
 <div class="card"><div class="card-body tight"><div class="table-wrap"><table class="data">
-<thead><tr><th>Membre</th><th>Jour</th><th>Tâche</th><th>État</th><th>Photo</th><th>Note</th><th></th></tr></thead>
+<thead><tr><th>Membre</th><th>Quand</th><th>Tâche</th><th>État</th><th>Photo</th><th>Note</th><th></th></tr></thead>
 <tbody>{% for item in assignments %}<tr>
-<td>{{ item.member.get_full_name }}</td><td>{{ item.get_weekday_display|capfirst }}</td><td>{{ item.task }}</td>
-<td>{% if item.status == 'todo' %}{% status_badge "pending" "à faire" %}{% elif item.status == 'done' %}{% status_badge "active" "à valider" %}{% elif item.status == 'validated' %}{% status_badge "success" "validé" %}{% else %}{% status_badge "closed" "à refaire" %}{% endif %}
+<td>{{ item.member.get_full_name }}</td><td>{{ item.periode_label|capfirst }}</td><td>{{ item.task }}</td>
+<td>{% if item.status == 'todo' %}{% status_badge "pending" "à faire" %}{% elif item.status == 'done' %}{% status_badge "done" "à valider" %}{% elif item.status == 'validated' %}{% status_badge "validated" "validé" %}{% else %}{% status_badge "redo" "à refaire" %}{% endif %}
 {% if item.is_late %} <span class="badge badge-danger">retard</span>{% endif %}</td>
 <td>{% if item.proof %}<a href="{{ item.proof.url }}">Photo</a>{% else %}—{% endif %}</td>
 <td class="small">{{ item.note|default:"—" }}</td>

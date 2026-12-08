@@ -775,14 +775,19 @@ def update(request):
 
 @administrator_required
 def telemetry(request):
-    hub = Setting.data().get("hub", {})
+    hub = dict(Setting.data().get("hub", {}))
+    # Le champ montre l'adresse réellement contactée quand aucun réglage n'a été enregistré.
+    hub["hub_url"] = services.hub_url_effectif()
     form = TelemetryForm(request.POST or None, initial=hub)
     if request.method == "POST":
         if request.POST.get("ping"):
             outcome = services.hub_ping()
             audit.log(request.user, "devhub.ping", "devhub", None,
                       "Ping du canal éditeur : %s" % outcome["message"], request=request)
-            messages.info(request, _("Ping hub : %(message)s") % {"message": outcome["message"]})
+            if outcome["ok"]:
+                messages.success(request, outcome["message"])
+            else:
+                messages.error(request, _("Contact impossible. %(message)s") % {"message": outcome["message"]})
             return redirect("settings:settings_telemetry")
         form = TelemetryForm(request.POST)
         if form.is_valid():
@@ -791,6 +796,7 @@ def telemetry(request):
             return redirect("settings:settings_telemetry")
     return render(request, "core/settings/telemetry.html", {
         "form": form, "install": Installation.get(), "payload": services.heartbeat_payload(),
+        "hub_url": services.hub_url_effectif(),
         "page_title": "Journal & télémétrie", "tab": "audit", "tabs": _tabs("audit"),
     })
 

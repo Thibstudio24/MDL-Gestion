@@ -1,38 +1,34 @@
-"""Modèle CSV du planning de ménage : export d'un gabarit, import après modification.
+"""Liste des tâches du planning de ménage : export CSV, import après modification.
 
-Le fichier décrit le planning de la campagne : une ligne par tâche, avec son jour, son
-lieu et — si elle est attribuée — le membre qui la fait. Exporté puis modifié dans un
-tableur, il est réimporté pour devenir le planning de la campagne.
+Le fichier décrit la liste des choses à faire de la campagne, une ligne par tâche :
+``Tâche ; Jour ; Lieu``. Exporté puis modifié dans un tableur, il est réimporté pour
+devenir la liste des tâches de la campagne.
 
 Règles de l'import :
 
-* le fichier fait foi : les tâches absentes sont retirées, celles présentes sont créées
-  ou mises à jour, et chaque ligne porte l'attribution de sa tâche ;
-* rien n'est écrit si une ligne est invalide (membre inconnu, jour inconnu…) : la liste
-  des erreurs est renvoyée ;
-* une tâche déjà déclarée faite ou validée (avec sa photo de preuve) n'est jamais touchée ;
-* sur une campagne publiée, les tâches laissées sans membre sont attribuées comme à la
-  publication, et les membres dont la tâche change peuvent être prévenus.
+* le fichier fait foi : une ligne ajoutée crée une tâche, une ligne retirée la supprime,
+  un jour ou un lieu modifié met la tâche à jour ;
+* rien n'est écrit si une ligne est invalide : la liste des erreurs est renvoyée ;
+* les attributions (qui fait quoi, quel jour) ne sont jamais touchées : elles se gèrent
+  avec « Attribuer les tâches » et « Réarranger ». Une tâche déjà attribuée n'est donc
+  pas retirée, elle est conservée et signalée ; les réservations, le nombre de personnes
+  et le grand ménage d'une tâche existante sont conservés.
 """
 from __future__ import annotations
 
 import csv
 import io
-import unicodedata
 from typing import Any
 
 from django.db import transaction
 
 from audit import services as audit
-from chores.services import concerned_members
-from notifications import services as notifications
+from chores.models import cle_tache
 
-COLONNES = ["Tâche", "Jour", "Lieu", "Membre", "E-mail"]
+COLONNES = ["Tâche", "Jour", "Lieu"]
 MAX_LIGNES = 500
 MAX_OCTETS = 1024 * 1024
 ZONE_PAR_DEFAUT = "Local MDL"
-#: États d'une attribution qui ne doit pas être réécrite par un import (preuve déjà déposée).
-STATUTS_VERROUILLES = ("done", "validated")
 #: Débuts de cellule qu'un tableur prend pour une formule.
 FORMULES = ("=", "+", "-", "@")
 
@@ -40,16 +36,12 @@ ALIAS = {
     "tache": {"tache", "libelle", "intitule"},
     "jour": {"jour", "day"},
     "lieu": {"lieu", "zone", "place", "endroit"},
-    "membre": {"membre", "nom", "prenomnom", "nomprenom", "responsable", "attribue", "attribuee"},
-    "email": {"email", "mail", "courriel", "adresse", "adresseemail"},
 }
 
 
 def _normalise(value: str) -> str:
-    """« E-mail » → « email », « Tâche » → « tache » : comparable sans accents ni ponctuation."""
-    value = unicodedata.normalize("NFD", (value or "").strip().lower())
-    value = "".join(char for char in value if unicodedata.category(char) != "Mn")
-    return "".join(char for char in value if char.isalnum())
+    """« Tâche » → « tache » : comparable sans accents ni ponctuation."""
+    return cle_tache(value)
 
 
 def _nom(value: str) -> str:
@@ -71,33 +63,6 @@ def _cle(label: str, weekday: int, zone: str) -> tuple:
     return (_nom(label), weekday, _nom(zone))
 
 
-# --------------------------------------------------------------------------- #
-# Export
-# --------------------------------------------------------------------------- #
-def export_csv(campaign) -> str:
-    """Contenu CSV du planning : UTF-8 avec BOM et séparateur « ; » (lisible par Excel)."""
-    from chores.models import Task
-
-    tampon = io.StringIO()
-    tampon.write("\ufeff")
-    writer = csv.writer(tampon, delimiter=";", lineterminator="\r\n")
-    writer.writerow(COLONNES)
-    libelles = dict(_jours())
-    taches = Task.objects.filter(campaign=campaign).prefetch_related("assignments__member")
-    for tache in taches:
-        attribution = next(iter(tache.assignments.all()), None)
-        # Le jour montré est celui du planning (l'attribution peut avoir été réarrangée).
-        jour = attribution.weekday if attribution else tache.weekday
-        writer.writerow([
-            _securise(tache.label),
-            _securise(libelles.get(jour, "")),
-            _securise(tache.zone),
-            _securise(attribution.member.get_full_name()) if attribution else "",
-            _securise(attribution.member.email) if attribution else "",
-        ])
-    return tampon.getvalue()
-
-
 def _jours() -> list[tuple[int, str]]:
     from chores.models import DAYS
 
@@ -114,6 +79,23 @@ def _weekday(value: str) -> int | None:
 
 
 # --------------------------------------------------------------------------- #
+# Export
+# --------------------------------------------------------------------------- #
+def export_csv(campaign) -> str:
+    """Contenu CSV de la liste des tâches : UTF-8 avec BOM et séparateur « ; » (lisible par Excel)."""
+    from chores.models import Task
+
+    tampon = io.StringIO()
+    tampon.write("\ufeff")
+    writer = csv.writer(tampon, delimiter=";", lineterminator="\r\n")
+    writer.writerow(COLONNES)
+    libelles = dict(_jours())
+    for tache in Task.objects.filter(campaign=campaign):
+        writer.writerow([_securise(tache.label), _securise(libelles.get(tache.weekday, "")), _securise(tache.zone)])
+    return tampon.getvalue()
+
+
+# --------------------------------------------------------------------------- #
 # Lecture
 # --------------------------------------------------------------------------- #
 def _delimiter(text: str) -> str:
@@ -127,13 +109,13 @@ def _delimiter(text: str) -> str:
 
 
 def read_rows(file_obj) -> list[dict[str, str]]:
-    """Lit le fichier et renvoie ses lignes non vides, normalisées (clés : tache, jour, lieu…).
+    """Lit le fichier et renvoie ses lignes non vides, normalisées (clés : tache, jour, lieu).
 
     Lève ``ValueError`` avec la liste des problèmes de structure (colonnes, taille, lignes).
     """
     raw = file_obj.read(MAX_OCTETS + 1)
     if len(raw) > MAX_OCTETS:
-        raise ValueError(["Le fichier dépasse 1 Mo : allégez-le ou découpez le planning."])
+        raise ValueError(["Le fichier dépasse 1 Mo : allégez-le ou découpez la liste."])
     if isinstance(raw, bytes):
         try:
             text = raw.decode("utf-8-sig")
@@ -155,8 +137,7 @@ def read_rows(file_obj) -> list[dict[str, str]]:
     manquantes = [nom for nom in ("tache", "jour") if nom not in colonnes]
     if manquantes:
         raise ValueError(["Colonnes introuvables dans l'en-tête : %s. Le modèle doit contenir "
-                          "« Tâche » et « Jour » (et, si besoin, « Lieu », « Membre », « E-mail »)."
-                          % ", ".join(manquantes)])
+                          "« Tâche » et « Jour » (et, si besoin, « Lieu »)." % ", ".join(manquantes)])
     rows = []
     for raw_row in reader:
         row = {champ: _desecurise((raw_row.get(original) or "").strip())
@@ -174,17 +155,8 @@ def read_rows(file_obj) -> list[dict[str, str]]:
 # --------------------------------------------------------------------------- #
 # Import
 # --------------------------------------------------------------------------- #
-def _validate(campaign, rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Vérifie chaque ligne et résout le membre (par e-mail, sinon par nom)."""
-    concernes = list(concerned_members(campaign))
-    par_email = {membre.email.lower(): membre for membre in concernes}
-    par_nom: dict[str, list] = {}
-    for membre in concernes:
-        prenom, nom = (membre.first_name or "").strip(), (membre.last_name or "").strip()
-        for ordre in ("%s %s" % (prenom, nom), "%s %s" % (nom, prenom)):
-            if _nom(ordre):
-                par_nom.setdefault(_nom(ordre), []).append(membre)
-
+def _validate(rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Vérifie chaque ligne : libellé, jour connu, lieu."""
     lignes, erreurs = [], []
     for numero, row in enumerate(rows, start=2):  # la ligne 1 est l'en-tête
         label = row.get("tache", "")
@@ -203,163 +175,66 @@ def _validate(campaign, rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]
         if len(zone) > 120:
             erreurs.append("Ligne %d : lieu trop long (120 caractères maximum)." % numero)
             continue
-        membre = None
-        email = row.get("email", "").lower()
-        nom = row.get("membre", "")
-        if email:
-            membre = par_email.get(email)
-            if membre is None:
-                erreurs.append("Ligne %d : aucun membre concerné par la campagne n'a l'adresse « %s »."
-                               % (numero, email))
-                continue
-        elif nom:
-            candidats = par_nom.get(_nom(nom), [])
-            if not candidats:
-                erreurs.append("Ligne %d : aucun membre concerné ne s'appelle « %s » : indiquez son e-mail."
-                               % (numero, nom))
-                continue
-            if len(candidats) > 1:
-                erreurs.append("Ligne %d : plusieurs membres s'appellent « %s » : indiquez l'e-mail."
-                               % (numero, nom))
-                continue
-            membre = candidats[0]
-        lignes.append({"label": label, "weekday": weekday, "zone": zone, "member": membre})
+        lignes.append({"label": label, "weekday": weekday, "zone": zone})
     return lignes, erreurs
 
 
-def _attribution(tache):
-    return next(iter(tache.assignments.all()), None)
-
-
-def _jour_de(tache) -> int:
-    """Jour à retenir pour la tâche : celui de son attribution (réarrangée) ou, sinon, le sien."""
-    attribution = _attribution(tache)
-    return attribution.weekday if attribution else tache.weekday
-
-
-def _verrouillee(tache) -> bool:
-    attribution = _attribution(tache)
-    return attribution is not None and attribution.status in STATUTS_VERROUILLES
-
-
 def _trouver_tache(disponibles: list, ligne: dict[str, Any]):
-    """Tâche existante que décrit la ligne du fichier.
-
-    D'abord le même libellé, le même jour et le même lieu. À défaut, une tâche encore modifiable
-    portant le même libellé : le jour ou le lieu a changé dans le fichier, c'est une modification
-    et non une suppression. Une tâche déjà faite ou validée n'est jamais rapprochée d'une ligne
-    qui la déplacerait.
-    """
+    """Tâche existante que décrit la ligne : même libellé, même jour et même lieu ; à défaut,
+    même libellé (le jour ou le lieu a changé dans le fichier : c'est une modification)."""
     cible = _cle(ligne["label"], ligne["weekday"], ligne["zone"])
     for tache in disponibles:
-        if _cle(tache.label, _jour_de(tache), tache.zone) == cible:
+        if _cle(tache.label, tache.weekday, tache.zone) == cible:
             return tache
-    approchants = [tache for tache in disponibles
-                   if _nom(tache.label) == _nom(ligne["label"]) and not _verrouillee(tache)]
+    approchants = [tache for tache in disponibles if _nom(tache.label) == _nom(ligne["label"])]
     if not approchants:
         return None
-    return min(approchants, key=lambda tache: (_jour_de(tache) != ligne["weekday"],
+    return min(approchants, key=lambda tache: (tache.weekday != ligne["weekday"],
                                                _nom(tache.zone) != _nom(ligne["zone"])))
 
 
-def import_planning(campaign, rows: list[dict[str, str]], actor=None, notifier: bool = True) -> dict[str, int]:
-    """Applique le fichier au planning de la campagne et renvoie le détail de ce qui a changé.
+def import_planning(campaign, rows: list[dict[str, str]], actor=None) -> dict[str, int]:
+    """Remplace la liste des tâches de la campagne par celle du fichier.
 
     Lève ``ValueError`` (liste de messages) si une ligne est invalide : rien n'est alors écrit.
+    Les attributions ne sont pas modifiées ; une tâche déjà attribuée n'est jamais retirée.
     """
-    from chores import services
-    from chores.models import Assignment, Task
+    from chores.models import Task
 
     if campaign.closed:
-        raise ValueError(["Cette campagne est clôturée : rouvrez-la avant d'importer un planning."])
-    lignes, erreurs = _validate(campaign, rows)
+        raise ValueError(["Cette campagne est clôturée : rouvrez-la avant d'importer une liste de tâches."])
+    lignes, erreurs = _validate(rows)
     if erreurs:
         raise ValueError(erreurs)
 
-    rapport = {"taches_creees": 0, "taches_conservees": 0, "taches_supprimees": 0,
-               "attributions_creees": 0, "attributions_modifiees": 0, "attributions_conservees": 0,
-               "attributions_retirees": 0, "auto_attribuees": 0, "membres_prevenus": 0, "emails": 0}
-    a_notifier: dict[int, Any] = {}
+    rapport = {"taches_creees": 0, "taches_conservees": 0, "taches_modifiees": 0,
+               "taches_supprimees": 0, "taches_attribuees_conservees": 0}
     with transaction.atomic():
-        taches = list(Task.objects.filter(campaign=campaign).prefetch_related("assignments"))
-        disponibles = list(taches)
-        reprises: set[int] = set()
+        disponibles = list(Task.objects.filter(campaign=campaign).prefetch_related("assignments"))
         for ligne in lignes:
             tache = _trouver_tache(disponibles, ligne)
             if tache is None:
-                tache = Task.objects.create(campaign=campaign, label=ligne["label"],
-                                            weekday=ligne["weekday"], zone=ligne["zone"])
+                Task.objects.create(campaign=campaign, label=ligne["label"],
+                                    weekday=ligne["weekday"], zone=ligne["zone"])
                 rapport["taches_creees"] += 1
-            else:
-                disponibles.remove(tache)
-                reprises.add(tache.pk)
+                continue
+            disponibles.remove(tache)
+            apres = (ligne["label"], ligne["weekday"], ligne["zone"])
+            if (tache.label, tache.weekday, tache.zone) == apres:
                 rapport["taches_conservees"] += 1
-            attributions = list(tache.assignments.all())
-            actuelle = attributions[0] if attributions else None
-            if actuelle and actuelle.status in STATUTS_VERROUILLES:
-                rapport["attributions_conservees"] += 1
                 continue
-            if tache.pk in reprises and tache.weekday != ligne["weekday"]:
-                tache.weekday = ligne["weekday"]
-                tache.save(update_fields=["weekday"])
-            for en_trop in attributions[1:]:
-                en_trop.delete()
-                rapport["attributions_retirees"] += 1
-            membre = ligne["member"]
-            if membre is None:
-                if actuelle:
-                    actuelle.delete()
-                    rapport["attributions_retirees"] += 1
+            tache.label, tache.weekday, tache.zone = apres
+            tache.save(update_fields=["label", "weekday", "zone"])
+            rapport["taches_modifiees"] += 1
+        for tache in disponibles:  # tâches absentes du fichier
+            if tache.assignments.exists():
+                rapport["taches_attribuees_conservees"] += 1
                 continue
-            if actuelle is None:
-                Assignment.objects.create(campaign=campaign, member=membre, week=campaign.week,
-                                          weekday=ligne["weekday"], zone=ligne["zone"], task=ligne["label"],
-                                          task_def=tache, status="todo")
-                rapport["attributions_creees"] += 1
-                a_notifier[membre.pk] = membre
-                continue
-            avant = (actuelle.member_id, actuelle.weekday, actuelle.zone, actuelle.task)
-            apres = (membre.pk, ligne["weekday"], ligne["zone"], ligne["label"])
-            if avant == apres:
-                continue
-            actuelle.member, actuelle.weekday = membre, ligne["weekday"]
-            actuelle.zone, actuelle.task = ligne["zone"], ligne["label"]
-            actuelle.save(update_fields=["member", "weekday", "zone", "task"])
-            rapport["attributions_modifiees"] += 1
-            a_notifier[membre.pk] = membre
-        for tache in taches:
-            if tache.pk in reprises:
-                continue
-            attributions = list(tache.assignments.all())
-            if any(item.status in STATUTS_VERROUILLES for item in attributions):
-                rapport["taches_conservees"] += 1
-                rapport["attributions_conservees"] += 1
-                continue
-            # ``task_def`` passe à NULL sans supprimer l'attribution : on la retire d'abord.
-            for attribution in attributions:
-                attribution.delete()
             tache.delete()
             rapport["taches_supprimees"] += 1
-            rapport["attributions_retirees"] += len(attributions)
-        if campaign.published:
-            # Comme à la publication : une tâche publiée est toujours attribuée.
-            avant = set(Assignment.objects.filter(campaign=campaign).values_list("pk", flat=True))
-            rapport["auto_attribuees"] = services.generate_assignments(campaign, actor)
-            for attribution in (Assignment.objects.filter(campaign=campaign).exclude(pk__in=avant)
-                                .select_related("member")):
-                a_notifier[attribution.member_id] = attribution.member
         audit.log(actor, "chores.planning_imported", "planning_menage", campaign,
-                  "Planning importé : %(creees)s tâche(s) créée(s), %(supprimees)s retirée(s), "
-                  "%(modifiees)s attribution(s) modifiée(s)" % {
-                      "creees": rapport["taches_creees"], "supprimees": rapport["taches_supprimees"],
-                      "modifiees": rapport["attributions_modifiees"]})
-
-    if campaign.published and notifier and a_notifier:
-        result = notifications.notify_report(
-            list(a_notifier.values()), "menage_assigned",
-            "Ménage « %s » : votre tâche de la semaine" % notifications.short_label(campaign.label),
-            "Consultez votre tâche pour %s et déposez une photo une fois faite." % campaign.label,
-            url="/menage/")
-        rapport["membres_prevenus"] = result["membres"]
-        rapport["emails"] = result["email"]
+                  "Liste des tâches importée : %(creees)s créée(s), %(modifiees)s modifiée(s), "
+                  "%(supprimees)s retirée(s)" % {
+                      "creees": rapport["taches_creees"], "modifiees": rapport["taches_modifiees"],
+                      "supprimees": rapport["taches_supprimees"]})
     return rapport

@@ -6,6 +6,58 @@ Numéro de version de l'application porté de 1.0.0 à 1.0.1 : pied de page, pag
 service worker, sauvegardes et vérification des mises à jour. Cette version contient les
 ajouts suivants.
 
+### Ménage : réservations, grand ménage, refus et répartition équitable
+* **Réserver une tâche à certaines personnes** (individuellement, pas par rôle) : champ
+  « Réserver à ces personnes » de la tâche ; ne cocher personne la laisse ouverte à tous les
+  membres concernés. Les personnes réservées sont attribuées d'office et, s'il reste des
+  places, elles sont ouvertes aux autres membres disponibles : une tâche réservée à deux
+  personnes pour trois places est complétée par un troisième membre. Un membre réservé qui ne
+  peut pas faire la tâche (indisponible, tâche refusée, campagne déclinée, pas de place) ne la
+  bloque jamais ; la carte « Réservations non honorées » de la fiche de campagne dit pourquoi.
+* **Nombre de personnes au maximum par tâche** : une tâche peut être confiée à plusieurs
+  membres, jusqu'à ce nombre ; les attributions déjà faites comptent dans la limite.
+* **Grand ménage** : jour, heure de début et heure de fin sur la campagne, et case « grand
+  ménage » sur chaque tâche. Une tâche du grand ménage n'est confiée qu'aux membres disponibles
+  sur sa plage.
+* **Disponibilités lues dans le planning de la salle** : un membre est disponible un jour s'il y
+  a coché au moins un créneau ce jour-là, et disponible au grand ménage s'il a coché un créneau
+  qui chevauche la plage. Le planning de référence est celui choisi sur la campagne, sinon le
+  plus récent publié de l'année. Sans planning publié, les jours déclarés font foi et un
+  avertissement le signale.
+* **Réponse des membres** : J'accepte / Je ne peux pas, une note et **les trois tâches qu'ils ne
+  veulent absolument pas faire** (au plus trois). Le refus porte sur la tâche, pas sur un jour :
+  la page du membre propose une case par tâche, avec ses jours entre parenthèses, et une tâche
+  refusée n'est jamais attribuée à celui qui la refuse, quel que soit le jour de la semaine,
+  grand ménage compris. Ne pas répondre n'exclut pas.
+* **Publier, puis attribuer** : la publication ouvre la campagne aux réponses ; « Attribuer les
+  tâches » répartit les tâches encore libres et prévient les membres qui en reçoivent ;
+  « Réattribuer » recalcule tout (les tâches ni faites ni validées). Une attribution ne modifie
+  jamais les tâches déjà attribuées.
+* **Répartition équitable** : chaque place va au membre le moins chargé de la campagne, puis à
+  celui qui a le moins de tâches ce jour-là, puis au moins chargé sur l'année scolaire ; les
+  tâches les plus contraintes sont servies en premier, et les tâches réservées avant les
+  autres, pour que leur charge compte dans la répartition.
+* **Tâches non attribuées** : une tâche dont personne ne peut s'occuper n'est jamais attribuée
+  au hasard ; elle est listée avec son motif sur la fiche de campagne.
+* Fiche de campagne : nouvelle carte « Grand ménage et disponibilités », tableau des membres
+  (réponse, jours disponibles, grand ménage, tâches refusées, tâches attribuées), page de
+  modification d'une tâche. Le réarrangement manuel avertit si le membre choisi n'est pas
+  disponible ou a refusé la tâche, et refuse de donner deux fois la même tâche à la même
+  personne. Badges d'état distincts (à faire, à valider, validé, à refaire).
+
+### Ménage : import CSV de la liste des tâches
+* Le bouton « Importer une liste de tâches (fichier CSV) » est dans la carte « Tâches de la
+  campagne » de la fiche de campagne, à côté de « Exporter la liste (CSV) ». Le fichier
+  (`Tâche ; Jour ; Lieu`) remplace la liste des tâches ; une ligne invalide bloque tout
+  l'import. L'import ne touche pas aux attributions : une tâche déjà attribuée est conservée et
+  signalée.
+
+### Liaison avec la centrale
+* L'enrôlement automatique refusé (centrale plus ancienne) ne bloque plus le heartbeat.
+* L'adresse saisie dans Réglages → Journal & télémétrie est enfin utilisée pour les contacts.
+* Pompe de fond : le contact part au plus une fois par heure sans dépendre du cron.
+* Messages d'erreur lisibles (centrale injoignable, instance inconnue, signature refusée).
+
 ### Suivi des réponses et charte obligatoire
 * **Qui n'a pas rempli le planning de la salle ?** `campaign_stats` renvoie désormais la liste
   des membres actifs sans réponse (`pending`), et non plus seulement un compte. La liste des
